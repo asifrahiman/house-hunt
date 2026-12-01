@@ -97,11 +97,29 @@ export function coordsFrom(text, loose = false) {
   return null;
 }
 
+// Plain address (no link, code or coordinates): look it up on OpenStreetMap, preferring places near the office
+export async function geocode(text, ref) {
+  const q = String(text || '').trim();
+  if (q.length < 4) return null;
+  const near = ref || { lat: 9.98, lng: 76.29 };
+  const vb = [near.lng - 0.4, near.lat + 0.4, near.lng + 0.4, near.lat - 0.4].join(',');
+  const tries = [q, q.split(',').slice(-4).join(',')]; // full address, then just the last parts (area, city, state, PIN)
+  for (const t of [...new Set(tries)]) {
+    try {
+      const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=in&viewbox=${vb}&q=${encodeURIComponent(t)}`;
+      const r = await fetch(u, { headers: { 'User-Agent': 'HouseHunt/1.0 (personal app)', 'Accept-Language': 'en' }, signal: AbortSignal.timeout(8000) });
+      const j = await r.json();
+      if (j && j[0]) return { lat: Number(j[0].lat), lng: Number(j[0].lon), approx: true };
+    } catch (e) { console.error(e); }
+  }
+  return null;
+}
+
 const MAPS_HOSTS = /(^|\.)(goo\.gl|google\.com|google\.co\.in)$/i;
 // Follows Google Maps short links (maps.app.goo.gl) to find the coordinates
 export async function resolveMapLink(link, ref) {
   let u;
-  try { u = new URL(String(link || '')); } catch { return coordsFrom(link, true) || plusCodeToCoords(link, ref); }
+  try { u = new URL(String(link || '')); } catch { return coordsFrom(link, true) || plusCodeToCoords(link, ref) || geocode(link, ref); }
   const direct = coordsFrom(u.href);
   if (direct) return direct;
   if (!MAPS_HOSTS.test(u.hostname)) return null;

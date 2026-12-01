@@ -294,8 +294,8 @@ function coordsFrom(text,ref){
 const KOCHI={lat:9.98,lng:76.29};
 async function resolveLink(link,ref){
   const c=coordsFrom(link,ref);if(c)return c;
-  if(!/^https?:\/\//i.test(link))return null;
   if(!canEdit())return null;
+  // links are followed on the server; plain addresses are looked up on OpenStreetMap there too
   try{return await post("/api/resolve",{pin:S.pin,url:link})}catch(e){return null}
 }
 // Phone GPS. Asks permission the first time; accuracy is usually within 10–30 m outdoors.
@@ -456,7 +456,7 @@ function renderSettings(){
     <p>Distance and walking estimates are measured from here. Paste the office's Plus code (tap the office in Google Maps; it's shown next to the address), a Google Maps link, or its coordinates.</p>
     ${canEdit()?`<form id="offForm" class="panel" style="padding:0;border:0">
       <div class="field"><label for="o-name">Name</label><input id="o-name" value="${esc(S.settings.officeName||"")}" placeholder="e.g. Kochi office"></div>
-      <div class="field"><label for="o-link">Google Maps link, Plus code or coordinates</label><input id="o-link" value="${esc(S.settings.officeLink||"")}" placeholder="7J2R288R+9Q, 288R+9Q Kakkanad, a maps link or 10.0089, 76.3628"></div>
+      <div class="field"><label for="o-link">Google Maps link, Plus code, address or coordinates</label><input id="o-link" value="${esc(S.settings.officeLink||"")}" placeholder="7J2R288R+9Q, 288R+9Q Kakkanad, a maps link or 10.0089, 76.3628"></div>
       <button type="button" class="btn" id="o-here" style="justify-self:start">📍 Use my current location</button>
       <div class="hint ${o?"ok":""}" id="o-hint">${o?`Location set (${o.lat.toFixed(5)}, ${o.lng.toFixed(5)})`:"No location yet"}</div>
       <div class="actions"><button class="btn primary" type="submit" id="o-save">Save office</button>${o?`<a class="btn" href="https://www.google.com/maps/search/?api=1&query=${o.lat},${o.lng}" target="_blank" rel="noopener">Check on map</a>`:""}</div>
@@ -618,6 +618,9 @@ function parseListing(text){
   const first=t.split(/\n/).map(x=>x.trim()).find(x=>x&&x.length<=70&&!/^https?:/i.test(x));
   if(first&&!/^[^a-z0-9]*(location|locality|address|rent|deposit|advance|maint|contact|call|ph|area|price)\b/i.test(first)&&!/\d{10}/.test(first.replace(/\s/g,"")))
     out.title=first.replace(/\b(?:flat|house|apartment|villa)?\s*(?:available\s+)?for\s+rent\b/i,m=>m.replace(/\s*for\s+rent/i,"")).replace(/^(?:to[- ]let|for rent|available)\s*[:\-–!]*\s*/i,"").replace(/\s{2,}/g," ").replace(/[\s–\-:,]+$/,"").slice(0,80);
+  if(!out.contactType&&out.contactName){if(/\b(broker|agent|realtor|realty|properties|estates?)\b/i.test(out.contactName))out.contactType="broker";else if(/\bowner\b/i.test(out.contactName))out.contactType="owner"}
+  // drop price/size bits from the name ("2BHK flat at Kaloor, rent 16000" -> "2BHK flat at Kaloor")
+  if(out.title)out.title=out.title.split(/\s*[,|•·]\s*|\.\s+|\s+[-–]\s+(?=.*\d)/).filter((x,i)=>i===0||!/\d|rent|deposit|advance|sq|call|contact/i.test(x)).join(", ").replace(/[\s,]+$/,"");
   if(out.title&&out.title.length>60)delete out.title;
   if(!out.title&&(out.bhk||out.locality))out.title=[out.bhk?out.bhk+" BHK":"",out.locality?"in "+out.locality:""].filter(Boolean).join(" ");
   return out;
@@ -626,20 +629,29 @@ function parseListing(text){
 function seg(id,opts,val){return `<div class="seg" id="${id}" data-val="${esc(val??"")}">${opts.map(([v,l])=>`<button type="button" data-v="${esc(v)}" aria-pressed="${String(val??"")===v}">${l}</button>`).join("")}</div>`}
 function segVal(id){return $("#"+id).dataset.val}
 
-function openForm(h,prefill){
+/* ---------- unsaved new house (draft) ----------
+   Kept on this phone so several WhatsApp shares can go into one house. */
+const DRAFT_KEY="houseHuntDraft",DRAFT_CACHE="house-hunt-draft";
+function getDraft(){try{const d=JSON.parse(localStorage.getItem(DRAFT_KEY)||"null");return d&&Date.now()-d.ts<3*864e5?d:null}catch(e){return null}}
+async function draftFiles(){try{const c=await caches.open(DRAFT_CACHE),out=[];for(const r of await c.keys()){const res=await c.match(r),b=await res.blob();const f=new File([b],"photo.jpg",{type:b.type||"image/jpeg"});f._draftKey=r.url;out.push(f)}return out}catch(e){return []}}
+async function clearDraft(){try{localStorage.removeItem(DRAFT_KEY)}catch(e){}try{await caches.delete(DRAFT_CACHE)}catch(e){}}
+function draftName(d){const f=d&&d.fields||{};return f["f-title"]||f["f-loc"]||"the house you're adding"}
+let saveDraft=()=>{};
+
+function openForm(h,prefill,sharedFiles,draft){
   const isNew=!h;h=h||{status:"new",priority:0,photos:[]};S.openId=null;
   const v=k=>esc(h[k]??"");
   let pending=[];
   $("#sheetHost").innerHTML=`<div class="sheet" id="sh"><form class="box" id="hForm" autocomplete="off">
     <h3>${isNew?"Add a house":"Edit house"}</h3>
     <details class="pastebox"${isNew?" open":""}><summary>Fill in from a WhatsApp message</summary>
-      <div class="field"><label for="f-paste">Paste the message the owner or broker sent</label><textarea id="f-paste" placeholder="2 BHK for rent at Kakkanad, 1100 sq ft, 3rd floor, rent 18k, maintenance 2500, deposit 1 lakh, car parking, gated, call 98xxxxxx…"></textarea></div>
+      <div class="field"><label for="f-paste">Paste the message(s) the owner or broker sent. You can paste several, one after another.</label><textarea id="f-paste" placeholder="2 BHK for rent at Kakkanad, 1100 sq ft, 3rd floor, rent 18k, maintenance 2500, deposit 1 lakh, car parking, gated, call 98xxxxxx…"></textarea></div>
       <div class="actions"><button type="button" class="btn primary" id="f-fill">Fill in the form</button><button type="button" class="btn" id="f-clip">Paste from clipboard</button></div>
       <div class="hint" id="f-pastehint">Long-press the message in WhatsApp → Copy, then paste here. Check the fields after, and the whole message is kept in Notes.</div>
     </details>
     <div class="field"><label for="f-title">Name</label><input id="f-title" value="${v("title")}" placeholder="e.g. Skyline Apartments 4B, or Owner's name"></div>
     <div class="field"><label for="f-loc">Locality</label><input id="f-loc" value="${v("locality")}" placeholder="e.g. Kakkanad"></div>
-    <div class="field"><label for="f-map">Google Maps link</label><input id="f-map" value="${v("mapLink")}" placeholder="Map link, Plus code (7JW6+XR) or coordinates">
+    <div class="field"><label for="f-map">Google Maps link</label><input id="f-map" value="${v("mapLink")}" placeholder="Map link, Plus code, address or coordinates">
       <button type="button" class="btn" id="f-here" style="justify-self:start">📍 Use my current location</button>
       <div class="hint" id="f-maphint">${h.lat!=null?`Location set${distKm(h)!=null?` · about ${distKm(h).toFixed(1)} km from the office`:""}`:"Used for distance and routes to the office"}</div></div>
     <div class="row2"><div class="field"><label for="f-status">Status</label><select id="f-status">${ST.map(([s,l])=>`<option value="${s}"${s===h.status?" selected":""}>${l}</option>`).join("")}</select></div>
@@ -679,7 +691,7 @@ function openForm(h,prefill){
       <label class="add" for="f-photos">+ Add<br>photos</label>
     </div>
     <input id="f-photos" type="file" accept="image/*" multiple hidden>
-    <div class="hint" id="f-phhint"></div>
+    <div class="hint" id="f-phhint">Photos from WhatsApp are in your gallery's WhatsApp Images album. On Android you can also share them straight from WhatsApp to House Hunt.</div>
 
     <div class="err" id="f-err" hidden></div>
     <div class="sheetact">${isNew?"":`<button type="button" class="btn danger" id="delHouse">Delete</button>`}
@@ -696,7 +708,7 @@ function openForm(h,prefill){
     if(!link){coords=null;mh.className="hint";mh.textContent="Used for distance and routes to the office";return}
     mh.className="hint";mh.textContent="Finding the location…";
     const c=await resolveLink(link);
-    if(c){coords=c;const d=distKm({lat:c.lat,lng:c.lng});mh.className="hint ok";mh.textContent="Location found"+(d!=null?` · about ${d.toFixed(1)} km from the office (walk ~${fmtMin(Math.round(d/4.5*60))})`:"");}
+    if(c){coords=c;const d=distKm({lat:c.lat,lng:c.lng});mh.className="hint ok";mh.textContent=(c.approx?"Found from the address (approximate, check it on the map)":"Location found")+(d!=null?` · about ${d.toFixed(1)} km from the office (walk ~${fmtMin(Math.round(d/4.5*60))})`:"");}
     else{coords=null;mh.className="hint err";mh.textContent="Couldn't read a location from that. Paste the coordinates instead (long-press the spot in Google Maps)."}
   }
   mapIn.addEventListener("change",checkMap);
@@ -708,14 +720,19 @@ function openForm(h,prefill){
   async function fillFrom(text){
     const ph=$("#f-pastehint");if(!text.trim()){ph.className="hint err";ph.textContent="Paste a message first.";return}
     const d=parseListing(text),got=[];
-    for(const [k,id] of Object.entries(FIELDS))if(d[k]!=null&&d[k]!==""){const el=$("#"+id);if(!el.value.trim()||k!=="title"){el.value=d[k];got.push(k)}}
-    for(const [k,id] of Object.entries(SEGS))if(d[k]){setSeg(id,d[k]);got.push(k)}
-    if(d.furnishing){$("#f-furn").value=d.furnishing;got.push("furnishing")}
+    // Only empty fields are filled, so pasting a second or third message adds to what's there
+    const kept=[];
+    for(const [k,id] of Object.entries(FIELDS))if(d[k]!=null&&d[k]!==""){const el=$("#"+id);if(!el.value.trim()){el.value=d[k];got.push(k)}else if(k!=="title"&&String(el.value).trim()!==String(d[k]))kept.push(k)}
+    for(const [k,id] of Object.entries(SEGS))if(d[k]){if(!$("#"+id).dataset.val){setSeg(id,d[k]);got.push(k)}else if($("#"+id).dataset.val!==d[k])kept.push(k)}
+    if(d.furnishing){if(!$("#f-furn").value){$("#f-furn").value=d.furnishing;got.push("furnishing")}else if($("#f-furn").value!==d.furnishing)kept.push("furnishing")}
     const notes=$("#f-notes");if(!notes.value.includes(text.trim()))notes.value=(notes.value.trim()?notes.value.trim()+"\n\n":"")+text.trim();
     const names={title:"name",locality:"locality",mapLink:"map link",rent:"rent",maintenance:"maintenance",deposit:"deposit",bhk:"BHK",sqft:"area",floor:"floor",contactName:"contact name",contactPhone:"phone",listingLink:"listing link",availableFrom:"available date",parking:"parking",gated:"gated",contactType:"owner/broker",furnishing:"furnishing"};
     ph.className=got.length?"hint ok":"hint err";
-    ph.textContent=got.length?"Filled in: "+got.map(k=>names[k]).join(", ")+". Please check them.":"Couldn't recognise any details. The message was added to Notes.";
-    if(d.mapLink)await checkMap();
+    ph.textContent=(got.length?"Filled in: "+got.map(k=>names[k]).join(", ")+".":"No new details found; the message was added to Notes.")
+      +(kept.length?" Kept what was already there for: "+kept.map(k=>names[k]).join(", ")+".":"")+" Paste the next message to add more.";
+    $("#f-paste").value="";$("#f-fill").textContent="Add this message";
+    if(d.mapLink&&got.includes("mapLink"))await checkMap();
+    saveDraft();
   }
   $("#f-fill").addEventListener("click",()=>fillFrom($("#f-paste").value));
   $("#f-clip").addEventListener("click",async()=>{
@@ -731,13 +748,36 @@ function openForm(h,prefill){
   });mapIn.addEventListener("paste",()=>setTimeout(checkMap,50));
   // photos
   const phHint=$("#f-phhint");
-  $("#f-photos").addEventListener("change",e=>{
-    const files=[...e.target.files];e.target.value="";
+  function addPending(files){
+    if(isNew)for(const f of files)if(!f._draftKey){f._draftKey=location.origin+"/draft/"+Math.random().toString(36).slice(2);caches.open(DRAFT_CACHE).then(c=>c.put(f._draftKey,new Response(f))).catch(()=>{})}
     for(const f of files){pending.push(f);const u=URL.createObjectURL(f);const d=document.createElement("div");d.className="p";d.style.backgroundImage=`url('${u}')`;
-      const x=document.createElement("button");x.type="button";x.textContent="×";x.setAttribute("aria-label","Remove photo");x.onclick=()=>{pending=pending.filter(p=>p!==f);d.remove()};d.appendChild(x);
+      const x=document.createElement("button");x.type="button";x.textContent="×";x.setAttribute("aria-label","Remove photo");x.onclick=()=>{pending=pending.filter(p=>p!==f);d.remove();if(f._draftKey)caches.open(DRAFT_CACHE).then(c=>c.delete(f._draftKey)).catch(()=>{})};d.appendChild(x);
       $("#phEdit").insertBefore(d,$("#phEdit .add"))}
     phHint.textContent=pending.length?`${pending.length} new photo${pending.length>1?"s":""} will upload when you save`:"";
-  });
+  }
+  $("#f-photos").addEventListener("change",e=>{const files=[...e.target.files];e.target.value="";addPending(files)});
+  // restore an unsaved new house, then add anything just shared
+  if(isNew&&draft){
+    for(const [id,val] of Object.entries(draft.fields||{})){const el=document.getElementById(id);if(el&&el.type!=="file")el.value=val}
+    for(const [id,val] of Object.entries(draft.segs||{}))if(document.getElementById(id))setSeg(id,val);
+    if(draft.coords){coords=draft.coords;lastLink=$("#f-map").value.trim()}
+    if(draft.files&&draft.files.length)addPending(draft.files);
+    const bar=document.createElement("div");bar.className="hint ok";bar.innerHTML=`Continuing the house you started. <a href="#" id="f-fresh">Start over</a>`;
+    $("#hForm h3").after(bar);
+    $("#f-fresh").onclick=async e=>{e.preventDefault();await clearDraft();$("#sheetHost").innerHTML="";openForm(null,prefill,sharedFiles)};
+    $("#f-fill").textContent="Add this message";
+  }
+  if(sharedFiles&&sharedFiles.length)addPending(sharedFiles.slice(0,12));
+  if(isNew){
+    let tmr;saveDraft=()=>{clearTimeout(tmr);tmr=setTimeout(()=>{
+      if(!$("#hForm"))return;const fields={},segs={};
+      document.querySelectorAll("#hForm input,#hForm select,#hForm textarea").forEach(el=>{if(el.id&&el.type!=="file"&&el.id!=="f-paste"&&el.value)fields[el.id]=el.value});
+      document.querySelectorAll("#hForm .seg").forEach(g=>{if(g.dataset.val)segs[g.id]=g.dataset.val});
+      const has=Object.keys(fields).length||Object.keys(segs).length||pending.length;
+      try{has?localStorage.setItem(DRAFT_KEY,JSON.stringify({ts:Date.now(),fields,segs,coords})):localStorage.removeItem(DRAFT_KEY)}catch(e){}
+    },300)};
+    $("#hForm").addEventListener("input",saveDraft);$("#hForm").addEventListener("change",saveDraft);$("#hForm").addEventListener("click",e=>{if(e.target.closest(".seg"))saveDraft()});
+  }else saveDraft=()=>{};
   $("#phEdit").addEventListener("click",async e=>{const b=e.target.closest("[data-delphoto]");if(!b)return;
     if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="✓";b.style.background="var(--bad)";setTimeout(()=>{if(b.isConnected){b.dataset.armed="";b.textContent="×";b.style.background=""}},2500);return}
     b.disabled=true;
@@ -759,6 +799,7 @@ function openForm(h,prefill){
     const d=await write("saveHouse",{house},null);
     if(!d){b.disabled=false;b.textContent=isNew?"Add house":"Save";return}
     const id=d.savedId||h.id;
+    if(isNew){saveDraft=()=>{};await clearDraft()}
     if(pending.length){S.busy++;const n=await uploadPhotos(id,pending,phHint);S.busy--;await refresh();toast(n===pending.length?(isNew?"House added":"Saved"):`Saved, but ${pending.length-n} photo(s) failed`)}
     else toast(isNew?"House added":"Saved");
     $("#sheetHost").innerHTML="";openDetail(id);
@@ -783,7 +824,7 @@ function openUnlock(){
   bindClose();setTimeout(()=>$("#pin").focus(),50);
   $("#pinForm").addEventListener("submit",async e=>{e.preventDefault();
     const p=$("#pin").value.trim(),b=$("#pinBtn");b.disabled=true;
-    try{const r=await post("/api/data",{action:"checkPin",pin:p});if(r.ok){S.pin=p;savePin(p);closeSheet();toast("Editing unlocked")}else{$("#pinErr").hidden=false;b.disabled=false}}
+    try{const r=await post("/api/data",{action:"checkPin",pin:p});if(r.ok){S.pin=p;savePin(p);closeSheet();toast("Editing unlocked");if(S.afterUnlock){const f=S.afterUnlock;S.afterUnlock=null;f()}}else{$("#pinErr").hidden=false;b.disabled=false}}
     catch(err){const m=String(err&&err.message||"");toast(m.includes("Storage")?"The database isn't connected in Vercel yet.":m.startsWith("HTTP")||!m?"Couldn't reach the server. Check your connection.":m);b.disabled=false}
   });
 }
@@ -797,7 +838,7 @@ document.addEventListener("click",async e=>{
   if(t.dataset.jump){S.tab="list";S.filter=t.dataset.jump;closeSheetSilently();render();scrollTo(0,0);return}
   if(t.id==="homeBtn"){closeSheetSilently();S.tab="list";S.filter="active";S.q="";S.sort="priority";render();scrollTo({top:0,behavior:"smooth"});return}
   if(t.id==="lockBtn"){openUnlock();return}
-  if(t.id==="fab"){openForm(null);return}
+  if(t.id==="fab"){const dr=getDraft();if(dr){dr.files=await draftFiles();openForm(null,"",[],dr)}else openForm(null);return}
   if(t.dataset.open){openDetail(t.dataset.open);return}
   if(t.dataset.star){const h=S.houses.find(x=>x.id===t.dataset.star);if(!h||!canEdit())return;const p=((h.priority||0)+1)%4;h.priority=p;
     t.textContent=stars(p);t.classList.toggle("none",!p);await write("patchHouse",{id:h.id,patch:{priority:p}},p?`Priority ${p} of 3`:"Priority cleared");return}
@@ -834,10 +875,59 @@ $("#installBtn").addEventListener("click",async()=>{
 /* ---------- start ---------- */
 S.pin=loadPin();
 render();
-// Opened from Android's Share menu (e.g. sharing a WhatsApp message to House Hunt)
-const sp=new URLSearchParams(location.search),shared=[sp.get("title"),sp.get("text"),sp.get("url")].filter(Boolean).join("\n").trim();
-if(shared)history.replaceState(null,"","/");
-refresh().then(()=>{if(!shared)return;if(canEdit())openForm(null,shared);else{toast("Unlock editing to add the shared house");openUnlock()}});
+// Opened from Android's Share menu (a WhatsApp message and/or photos shared to House Hunt)
+const sp=new URLSearchParams(location.search);
+let shared=[sp.get("title"),sp.get("text"),sp.get("url")].filter(Boolean).join("\n").trim(),sharedFiles=[];
+const fromShare=sp.has("share")||!!shared;
+if(fromShare)history.replaceState(null,"","/");
+async function readInbox(){
+  try{
+    const box=await caches.open("house-hunt-share-inbox");
+    for(const req of await box.keys()){
+      const res=await box.match(req);const path=new URL(req.url).pathname;
+      if(path.endsWith("/text")){const t=(await res.text()).trim();if(t)shared=shared?shared+"\n"+t:t}
+      else{const blob=await res.blob();sharedFiles.push(new File([blob],decodeURIComponent(res.headers.get("X-Name")||"photo.jpg"),{type:blob.type||"image/jpeg"}))}
+      await box.delete(req);
+    }
+  }catch(e){}
+}
+// Photos without a message: ask which house they belong to
+function openPhotoTarget(files){
+  const hs=sorted(S.houses.filter(h=>!GONE.has(h.status)));
+  $("#sheetHost").innerHTML=`<div class="sheet" id="sh"><div class="box"><h3>Add ${files.length} photo${files.length>1?"s":""} to…</h3>
+    <div class="ph-edit">${files.slice(0,6).map(f=>`<div class="p" style="background-image:url('${URL.createObjectURL(f)}')"></div>`).join("")}</div>
+    <button type="button" class="btn primary" id="ptNew" style="justify-self:start">+ A new house</button>
+    ${hs.length?`<div class="list">${hs.map(h=>`<button type="button" class="btn" data-pt="${esc(h.id)}" style="justify-content:space-between"><span>${esc(houseName(h))}</span><span style="font-weight:400;color:var(--muted)">${esc(h.locality||"")}</span></button>`).join("")}</div>`:""}
+    <div class="hint" id="ptHint"></div>
+    <div class="sheetact"><div class="r"><button type="button" class="btn" id="cancel">Cancel</button></div></div></div></div>`;
+  bindClose();
+  $("#ptNew").onclick=()=>{$("#sheetHost").innerHTML="";openForm(null,"",files)};
+  $("#sh").addEventListener("click",async e=>{const b=e.target.closest("[data-pt]");if(!b)return;
+    document.querySelectorAll("#sh button").forEach(x=>x.disabled=true);
+    S.busy++;const n=await uploadPhotos(b.dataset.pt,files,$("#ptHint"));S.busy--;
+    await refresh();$("#sheetHost").innerHTML="";openDetail(b.dataset.pt);toast(n===files.length?`${n} photo${n>1?"s":""} added`:`${n} of ${files.length} photos added`);
+  });
+}
+async function handleShare(){
+  if(!shared&&!sharedFiles.length)return;
+  if(!canEdit()){toast("Unlock editing to add what you shared");openUnlock();S.afterUnlock=handleShare;return}
+  const dr=getDraft();
+  if(dr){
+    $("#sheetHost").innerHTML=`<div class="sheet" id="sh"><div class="box"><h3>Add this to…</h3>
+      <p style="margin:0;color:var(--muted)">You're in the middle of adding <b>${esc(draftName(dr))}</b>.</p>
+      <button type="button" class="btn primary" id="shDraft" style="justify-self:start">Add to ${esc(draftName(dr))}</button>
+      <button type="button" class="btn" id="shNew" style="justify-self:start">Start a new house</button>
+      ${!shared&&S.houses.length?`<button type="button" class="btn" id="shExisting" style="justify-self:start">A house already saved</button>`:""}
+      <div class="sheetact"><div class="r"><button type="button" class="btn" id="cancel">Cancel</button></div></div></div></div>`;
+    bindClose();
+    $("#shDraft").onclick=async()=>{dr.files=await draftFiles();$("#sheetHost").innerHTML="";openForm(null,shared,sharedFiles,dr)};
+    $("#shNew").onclick=async()=>{await clearDraft();$("#sheetHost").innerHTML="";shared?openForm(null,shared,sharedFiles):openForm(null,"",sharedFiles)};
+    const ex=$("#shExisting");if(ex)ex.onclick=()=>openPhotoTarget(sharedFiles);
+    return;
+  }
+  if(shared)openForm(null,shared,sharedFiles);else openPhotoTarget(sharedFiles);
+}
+(fromShare?readInbox():Promise.resolve()).then(()=>refresh()).then(handleShare);
 })();
 </script>
 </body>
