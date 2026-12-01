@@ -41,7 +41,7 @@ function cleanHouse(x, prev = {}) {
   return {
     title: str(x.title, 120), locality: str(x.locality, 120),
     status: STATUSES.includes(x.status) ? x.status : 'new',
-    priority: Math.max(0, Math.min(3, Number(x.priority) || 0)),
+    priority: Math.max(0, Math.min(99, Math.round(Number(x.priority) || 0))),
     rent: num(x.rent), maintenance: num(x.maintenance), deposit: num(x.deposit),
     bhk: str(x.bhk, 10), sqft: num(x.sqft), floor: str(x.floor, 30),
     furnishing: FURNISH.includes(x.furnishing) ? x.furnishing : '',
@@ -112,7 +112,7 @@ const actions = {
     if (!prev) return;
     const next = { ...prev, updated: new Date().toISOString() };
     if (patch && STATUSES.includes(patch.status)) next.status = patch.status;
-    if (patch && patch.priority !== undefined) next.priority = Math.max(0, Math.min(3, Number(patch.priority) || 0));
+    if (patch && patch.priority !== undefined) next.priority = Math.max(0, Math.min(99, Math.round(Number(patch.priority) || 0)));
     if (patch && Array.isArray(patch.photos)) next.photos = patch.photos.filter((p) => prev.photos?.includes(p)); // reorder/remove only
     await redis.hset(K.houses, { [id]: JSON.stringify(next) });
   },
