@@ -2,8 +2,18 @@
 import { Redis } from '@upstash/redis';
 import { timingSafeEqual } from 'node:crypto';
 
-const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
-const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+// Vercel names these differently depending on how the database was connected
+// (KV_REST_API_URL, UPSTASH_REDIS_REST_URL, or with a custom prefix like STORAGE_KV_REST_API_URL)
+function envEnding(...suffixes) {
+  for (const sfx of suffixes) {
+    if (process.env[sfx]) return process.env[sfx];
+    const k = Object.keys(process.env).find((n) => n.endsWith('_' + sfx) && process.env[n]);
+    if (k) return process.env[k];
+  }
+  return '';
+}
+const url = envEnding('UPSTASH_REDIS_REST_URL', 'KV_REST_API_URL');
+const token = envEnding('UPSTASH_REDIS_REST_TOKEN', 'KV_REST_API_TOKEN');
 export const redis = url && token ? new Redis({ url, token }) : null;
 
 // All keys use the hh: prefix, so this can share a database with other apps

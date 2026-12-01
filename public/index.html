@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>House Hunt</title>
-<meta name="theme-color" content="#1f3a2d">
+<meta name="theme-color" content="#23262b">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="House Hunt">
@@ -17,17 +17,17 @@
 <style>
 /* Layout: phone-first list of house cards, sticky header with counts, bottom tabs, bottom-sheet forms */
 :root{
-  --bg:#f1f3ee; --surface:#ffffff; --ink:#18231c; --muted:#5d6b62; --line:#d9e0d8;
-  --head:#1f3a2d; --head-ink:#eef4ef; --accent:#d9573f; --accent-ink:#ffffff; --accent-soft:#fbe6e1;
+  --bg:#f4f3f1; --surface:#ffffff; --ink:#1f2125; --muted:#62656b; --line:#e2dfda;
+  --head:#23262b; --head-ink:#f3f2ef; --accent:#f0a020; --accent-ink:#1f1606; --accent-soft:#fdf0d6; --accent-text:#a5620a;
   --good:#1f7a47; --good-bg:#e1f2e7; --warn:#9a5c00; --warn-bg:#fcefd8; --bad:#b4372a; --bad-bg:#fbe3df;
-  --info:#235f9c; --info-bg:#e3edf8; --star:#e5a00d; --wa:#1f8f4e;
+  --info:#235f9c; --info-bg:#e3edf8; --star:#e09200; --wa:#1f8f4e;
   --font-display:"Bricolage Grotesque","Arial Narrow",system-ui,sans-serif;
   --font-body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
   --nav-h:64px; color-scheme:light;
 }
 @media (prefers-color-scheme: dark){:root{
-  --bg:#0f1612; --surface:#18221c; --ink:#e5ece7; --muted:#97a89d; --line:#2b3a31;
-  --head:#122219; --head-ink:#e6efe8; --accent:#f07a62; --accent-ink:#1d0b07; --accent-soft:#3d221c;
+  --bg:#141518; --surface:#1e2024; --ink:#ececea; --muted:#9fa2a8; --line:#33363c;
+  --head:#0f1013; --head-ink:#ecebe8; --accent:#f5b13d; --accent-ink:#1f1606; --accent-soft:#3a2c12; --accent-text:#f5b13d;
   --good:#7fd3a0; --good-bg:#183526; --warn:#f2c06b; --warn-bg:#3a2d16; --bad:#ff9a8c; --bad-bg:#432019;
   --info:#8cb9ee; --info-bg:#1b2d43; --star:#f5c24a; color-scheme:dark}}
 
@@ -156,7 +156,7 @@ nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:7;background:var(--surfa
 nav.tabs .in{max-width:720px;margin:0 auto;display:grid;grid-template-columns:repeat(3,1fr);height:var(--nav-h)}
 nav.tabs button{border:0;background:none;display:grid;place-items:center;align-content:center;gap:2px;font-size:12px;font-weight:700;color:var(--muted)}
 nav.tabs button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
-nav.tabs button[aria-current="page"]{color:var(--accent)}
+nav.tabs button[aria-current="page"]{color:var(--accent-text)}
 .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px) + 84px);z-index:30;
   background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:calc(100% - 32px)}
 @media (prefers-reduced-motion:no-preference){.sheet .box{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px);opacity:.6}}}
@@ -646,7 +646,7 @@ function openUnlock(){
   $("#pinForm").addEventListener("submit",async e=>{e.preventDefault();
     const p=$("#pin").value.trim(),b=$("#pinBtn");b.disabled=true;
     try{const r=await post("/api/data",{action:"checkPin",pin:p});if(r.ok){S.pin=p;savePin(p);closeSheet();toast("Editing unlocked")}else{$("#pinErr").hidden=false;b.disabled=false}}
-    catch(err){toast("Couldn't check the PIN. Try again.");b.disabled=false}
+    catch(err){const m=String(err&&err.message||"");toast(m.includes("Storage")?"The database isn't connected in Vercel yet.":m.startsWith("HTTP")||!m?"Couldn't reach the server. Check your connection.":m);b.disabled=false}
   });
 }
 

@@ -1,5 +1,5 @@
 // House Hunt service worker: makes the app installable and lets it open offline with the last list it saw.
-const CACHE = 'house-hunt-v1';
+const CACHE = 'house-hunt-v2';
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
