@@ -139,8 +139,31 @@ table.cmp{border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular
 .seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .sheetact{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom,0px));background:var(--surface);padding-block:10px;margin-bottom:-6px}
 .sheetact .r{display:flex;gap:8px;margin-left:auto}
-.gallery{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin-inline:-4px;padding-inline:4px}
-.gallery img{height:200px;max-width:88%;border-radius:12px;object-fit:cover;scroll-snap-align:start;flex:none;background:var(--bg)}
+/* photo carousel on the house page: one photo at a time, swipe or use the arrows */
+.carousel{position:relative;display:grid;gap:8px}
+.car-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;border-radius:14px;background:var(--bg);overscroll-behavior-x:contain}
+.car-track::-webkit-scrollbar{display:none}
+.car-slide{flex:0 0 100%;width:100%;aspect-ratio:4/3;max-height:58vh;scroll-snap-align:center;scroll-snap-stop:always;border:0;padding:0;background:var(--bg);cursor:zoom-in;display:block}
+.car-slide img{width:100%;height:100%;object-fit:cover;display:block}
+.car-count{position:absolute;right:10px;top:10px;background:rgba(0,0,0,.6);color:#fff;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:700;pointer-events:none;font-variant-numeric:tabular-nums}
+.car-arrow{position:absolute;top:calc(50% - 22px);width:36px;height:36px;border-radius:999px;border:0;background:rgba(0,0,0,.5);color:#fff;font-size:20px;line-height:1;display:grid;place-items:center}
+.car-arrow.prev{left:8px}.car-arrow.next{right:8px}
+.car-arrow:disabled{opacity:0;pointer-events:none}
+.car-thumbs{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}
+.car-thumbs::-webkit-scrollbar{display:none}
+.car-thumbs button{flex:0 0 56px;height:56px;border-radius:8px;border:2px solid transparent;padding:0;background:var(--bg) center/cover no-repeat;opacity:.65}
+.car-thumbs button[aria-current="true"]{border-color:var(--accent);opacity:1}
+/* full-screen viewer */
+.lightbox{position:fixed;inset:0;z-index:50;background:#000;display:grid;grid-template-rows:auto 1fr auto;color:#fff}
+.lb-top{display:flex;justify-content:space-between;align-items:center;padding:calc(10px + env(safe-area-inset-top,0px)) max(14px,env(safe-area-inset-right,0px)) 10px max(14px,env(safe-area-inset-left,0px))}
+.lb-top b{font-variant-numeric:tabular-nums}
+.lb-close{border:0;background:rgba(255,255,255,.15);color:#fff;border-radius:999px;padding:6px 14px;font-weight:700}
+.lb-track{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;min-height:0;overscroll-behavior:contain}
+.lb-track::-webkit-scrollbar{display:none}
+.lb-slide{flex:0 0 100%;width:100%;height:100%;scroll-snap-align:center;scroll-snap-stop:always;display:grid;place-items:center;overflow:hidden}
+.lb-slide img{max-width:100%;max-height:100%;object-fit:contain;display:block;touch-action:pinch-zoom}
+.lightbox .car-arrow{top:50%}
+.lb-thumbs{padding:10px max(14px,env(safe-area-inset-right,0px)) calc(10px + env(safe-area-inset-bottom,0px))}
 .ph-edit{display:flex;gap:8px;flex-wrap:wrap}
 .ph-edit .p{position:relative;width:84px;height:84px;border-radius:10px;background:var(--bg) center/cover no-repeat}
 .ph-edit .p button{position:absolute;top:4px;right:4px;border:0;border-radius:999px;width:24px;height:24px;background:rgba(0,0,0,.6);color:#fff;font-weight:700;line-height:1;padding:0}
@@ -502,6 +525,59 @@ function safeRender(){
 function closeSheet(){$("#sheetHost").innerHTML="";S.openId=null;render()}
 function bindClose(){const c=$("#cancel");if(c)c.onclick=closeSheet;$("#sh").addEventListener("click",e=>{if(e.target.id==="sh")closeSheet()})}
 
+/* ---------- photo carousel + full-screen viewer ---------- */
+function carouselHtml(photos){
+  const many=photos.length>1;
+  return `<div class="carousel">
+    <div class="car-track">${photos.map((p,i)=>`<button type="button" class="car-slide" data-i="${i}" aria-label="Photo ${i+1} of ${photos.length}, open full screen"><img src="${photoUrl(p)}" alt="" loading="${i<2?"eager":"lazy"}"></button>`).join("")}</div>
+    ${many?`<span class="car-count">1 / ${photos.length}</span><button type="button" class="car-arrow prev" aria-label="Previous photo">‹</button><button type="button" class="car-arrow next" aria-label="Next photo">›</button>
+    <div class="car-thumbs">${photos.map((p,i)=>`<button type="button" data-t="${i}" aria-label="Show photo ${i+1}" style="background-image:url('${photoUrl(p)}')"${i===0?' aria-current="true"':""}></button>`).join("")}</div>`:""}
+  </div>`;
+}
+// Wires up a track (detail carousel or full-screen viewer): counter, arrows, thumbnails, keyboard
+function bindTrack(root,track,n,start,onIndex){
+  const count=root.querySelector(".car-count,.lb-count"),prev=root.querySelector(".car-arrow.prev"),next=root.querySelector(".car-arrow.next"),thumbs=root.querySelectorAll("[data-t]");
+  let idx=-1;
+  const show=i=>{i=Math.max(0,Math.min(n-1,i));if(i===idx)return;idx=i;
+    if(count)count.textContent=`${i+1} / ${n}`;if(prev)prev.disabled=i===0;if(next)next.disabled=i===n-1;
+    thumbs.forEach((t,k)=>{t.setAttribute("aria-current",String(k===i));if(k===i)t.scrollIntoView({block:"nearest",inline:"nearest"})});
+    if(onIndex)onIndex(i)};
+  const go=(i,smooth=true)=>track.scrollTo({left:i*track.clientWidth,behavior:smooth?"smooth":"auto"});
+  let raf;track.addEventListener("scroll",()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>show(Math.round(track.scrollLeft/Math.max(1,track.clientWidth))))},{passive:true});
+  if(prev)prev.onclick=e=>{e.stopPropagation();go(idx-1)};
+  if(next)next.onclick=e=>{e.stopPropagation();go(idx+1)};
+  thumbs.forEach(t=>t.onclick=e=>{e.stopPropagation();go(+t.dataset.t)});
+  requestAnimationFrame(()=>{go(start||0,false);show(start||0)});
+  return {go:i=>go(i),get idx(){return idx}};
+}
+function bindCarousel(root,photos,start){
+  const ctl=bindTrack(root,root.querySelector(".car-track"),photos.length,Math.min(start||0,photos.length-1),i=>{S.carIdx=i});
+  root.querySelectorAll(".car-slide").forEach(sl=>sl.onclick=()=>openLightbox(photos,+sl.dataset.i));
+  return ctl;
+}
+function openLightbox(photos,start){
+  closeLightbox(true);
+  const lb=document.createElement("div");lb.className="lightbox";lb.id="lightbox";lb.setAttribute("role","dialog");lb.setAttribute("aria-label","Photos");
+  lb.innerHTML=`<div class="lb-top"><b class="lb-count">${start+1} / ${photos.length}</b><button type="button" class="lb-close">Close</button></div>
+    <div class="lb-track">${photos.map(p=>`<div class="lb-slide"><img src="${photoUrl(p)}" alt="" loading="lazy"></div>`).join("")}</div>
+    ${photos.length>1?`<button type="button" class="car-arrow prev" aria-label="Previous photo">‹</button><button type="button" class="car-arrow next" aria-label="Next photo">›</button>
+    <div class="car-thumbs lb-thumbs">${photos.map((p,i)=>`<button type="button" data-t="${i}" aria-label="Show photo ${i+1}" style="background-image:url('${photoUrl(p)}')"></button>`).join("")}</div>`:"<div></div>"}`;
+  document.body.appendChild(lb);document.body.style.overflow="hidden";
+  const ctl=bindTrack(lb,lb.querySelector(".lb-track"),photos.length,start,i=>{S.carIdx=i});
+  lb.querySelector(".lb-close").onclick=()=>history.state&&history.state.lightbox?history.back():closeLightbox();
+  lb._keys=e=>{if(e.key==="ArrowLeft")ctl.go(ctl.idx-1);else if(e.key==="ArrowRight")ctl.go(ctl.idx+1);else if(e.key==="Escape"){e.stopPropagation();lb.querySelector(".lb-close").click()}};
+  document.addEventListener("keydown",lb._keys,true);
+  // phone Back button closes the viewer instead of leaving the app
+  try{history.pushState({lightbox:1},"")}catch(e){}
+}
+function closeLightbox(silent){
+  const lb=$("#lightbox");if(!lb)return;
+  document.removeEventListener("keydown",lb._keys,true);lb.remove();document.body.style.overflow="";
+  // keep the house page carousel on the photo you were looking at
+  const car=$("#sh .car-track");if(car&&!silent)car.scrollTo({left:(S.carIdx||0)*car.clientWidth,behavior:"auto"});
+}
+window.addEventListener("popstate",()=>{if($("#lightbox"))closeLightbox()});
+
 function openDetail(id,keepScroll){
   const h=S.houses.find(x=>x.id===id);if(!h){closeSheet();return}
   S.openId=id;
@@ -532,7 +608,7 @@ function openDetail(id,keepScroll){
   if(canEdit()&&h.lat!=null&&office())links.push(`<button type="button" class="btn" data-recalc="${esc(h.id)}">Recalculate times</button>`);
   if(h.listingLink)links.push(`<a class="btn" href="${esc(h.listingLink)}" target="_blank" rel="noopener">Listing</a>`);
   $("#sheetHost").innerHTML=`<div class="sheet" id="sh"><div class="box" id="detail">
-    ${h.photos&&h.photos.length?`<div class="gallery">${h.photos.map(p=>`<a href="${photoUrl(p)}" target="_blank" rel="noopener"><img src="${photoUrl(p)}" alt="" loading="lazy"></a>`).join("")}</div>`:""}
+    ${h.photos&&h.photos.length?carouselHtml(h.photos):""}
     <div class="ctop"><h3>${esc(houseName(h))}${h.title&&h.locality?`<br><small style="font-family:var(--font-body);font-size:14px;font-weight:400;color:var(--muted)">${esc(h.locality)}</small>`:""}</h3>
       <button class="stars${h.priority?"":" none"}" data-star="${esc(h.id)}" style="font-size:24px"${canEdit()?"":" disabled"}>${stars(h.priority||0)}</button></div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${total(h)?`<span class="money">${inr(total(h))}<small> /month</small></span>`:""}${statusSelect(h)}</div>
@@ -544,6 +620,7 @@ function openDetail(id,keepScroll){
   </div></div>`;
   bindClose();
   if(prevScroll)$("#sh .box").scrollTop=prevScroll;
+  const car=$("#sh .carousel");if(car)bindCarousel(car,h.photos,keepScroll?S.carIdx:0);
 }
 
 /* photo resize on the phone before upload: max 1280px, JPEG ~75% (usually 150–300 KB) */
