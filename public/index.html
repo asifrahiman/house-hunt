@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>House Hunt</title>
+<meta name="theme-color" content="#1f3a2d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="House Hunt">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&display=swap">
+<style>
+/* Layout: phone-first list of house cards, sticky header with counts, bottom tabs, bottom-sheet forms */
+:root{
+  --bg:#f1f3ee; --surface:#ffffff; --ink:#18231c; --muted:#5d6b62; --line:#d9e0d8;
+  --head:#1f3a2d; --head-ink:#eef4ef; --accent:#d9573f; --accent-ink:#ffffff; --accent-soft:#fbe6e1;
+  --good:#1f7a47; --good-bg:#e1f2e7; --warn:#9a5c00; --warn-bg:#fcefd8; --bad:#b4372a; --bad-bg:#fbe3df;
+  --info:#235f9c; --info-bg:#e3edf8; --star:#e5a00d; --wa:#1f8f4e;
+  --font-display:"Bricolage Grotesque","Arial Narrow",system-ui,sans-serif;
+  --font-body:"Atkinson Hyperlegible",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --nav-h:64px; color-scheme:light;
+}
+@media (prefers-color-scheme: dark){:root{
+  --bg:#0f1612; --surface:#18221c; --ink:#e5ece7; --muted:#97a89d; --line:#2b3a31;
+  --head:#122219; --head-ink:#e6efe8; --accent:#f07a62; --accent-ink:#1d0b07; --accent-soft:#3d221c;
+  --good:#7fd3a0; --good-bg:#183526; --warn:#f2c06b; --warn-bg:#3a2d16; --bad:#ff9a8c; --bad-bg:#432019;
+  --info:#8cb9ee; --info-bg:#1b2d43; --star:#f5c24a; color-scheme:dark}}
+
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font-body);font-size:15px;line-height:1.45;padding-bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px) + 84px)}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+a{color:inherit}
+.wrap{max-width:720px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+
+header{position:sticky;top:0;z-index:5;background:var(--head);color:var(--head-ink);padding-top:env(safe-area-inset-top,0px)}
+header .wrap{padding-block:12px;display:grid;gap:10px}
+header .wrap>*{min-width:0}
+.toprow{display:flex;align-items:center;justify-content:space-between;gap:10px}
+h1{margin:0;font-family:var(--font-display);font-weight:800;font-size:25px;letter-spacing:-.01em;line-height:1.05}
+.homebtn{all:unset;cursor:pointer;-webkit-tap-highlight-color:transparent}
+.sub{font-size:13px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.hbtns{display:flex;gap:6px;flex:none}
+.hbtn{border:1px solid rgba(255,255,255,.25);background:transparent;color:inherit;border-radius:999px;padding:5px 11px;font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:5px}
+.hbtn svg{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.counts{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.count{background:rgba(255,255,255,.08);border-radius:10px;padding:6px 4px;text-align:center;border:0;color:inherit;min-width:0}
+.count b{display:block;font-family:var(--font-display);font-size:22px;line-height:1;font-variant-numeric:tabular-nums}
+.count span{font-size:11px;text-transform:uppercase;letter-spacing:.06em;opacity:.75}
+.syncnote{font-size:12px;opacity:.75}
+
+main .wrap{padding-block:14px;display:grid;gap:12px}
+main .wrap>*{min-width:0}
+.toolbar{display:grid;gap:8px}
+.search{display:flex;gap:8px}
+.search input,.search select{flex:1;min-width:0;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface)}
+.search select{flex:0 1 40%;width:0}
+.chips{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px;scrollbar-width:none}
+.chip{flex:none;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 12px;font-size:13px;white-space:nowrap}
+.chip[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chip .n{opacity:.7;margin-left:4px;font-variant-numeric:tabular-nums}
+
+.list{display:grid;gap:10px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;overflow:hidden;display:grid;grid-template-columns:112px 1fr}
+.card.dim{opacity:.6}
+.thumb{background:var(--bg) center/cover no-repeat;min-height:100%;border:0;padding:0;display:grid;place-items:center;color:var(--muted);font-size:12px;position:relative}
+.thumb .pc{position:absolute;right:6px;bottom:6px;background:rgba(0,0,0,.55);color:#fff;border-radius:6px;padding:1px 6px;font-size:11px;font-weight:700}
+.cbody{padding:10px 12px;display:grid;gap:5px;min-width:0}
+.ctop{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.ctitle{font-weight:700;font-size:16px;line-height:1.25;background:none;border:0;padding:0;text-align:left;overflow-wrap:anywhere;min-width:0}
+.ctitle small{display:block;font-weight:400;color:var(--muted);font-size:13px}
+.stars{border:0;background:none;padding:0 2px;font-size:18px;line-height:1;color:var(--star);flex:none;letter-spacing:-2px}
+.stars.none{color:var(--line)}
+.money{font-family:var(--font-display);font-weight:800;font-size:19px;font-variant-numeric:tabular-nums}
+.money small{font-family:var(--font-body);font-weight:400;font-size:12.5px;color:var(--muted)}
+.facts{display:flex;flex-wrap:wrap;gap:4px}
+.fact{font-size:12px;border-radius:6px;padding:2px 7px;background:var(--bg);color:var(--ink);white-space:nowrap}
+.fact.good{background:var(--good-bg);color:var(--good)}.fact.bad{background:var(--bad-bg);color:var(--bad)}
+.commute{font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;gap:2px 12px}
+.commute b{color:var(--ink)}
+.commute i{font-style:normal;opacity:.75}
+.status{appearance:none;-webkit-appearance:none;border:0;border-radius:999px;padding:4px 24px 4px 10px;font-size:12px;font-weight:700;justify-self:start;
+  background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%);
+  background-position:calc(100% - 12px) 55%,calc(100% - 8px) 55%;background-size:4px 4px;background-repeat:no-repeat}
+.status:disabled{background-image:none;padding-right:10px;opacity:1}
+.st-new{background-color:var(--bg);color:var(--muted)}.st-shortlisted{background-color:var(--info-bg);color:var(--info)}
+.st-visit{background-color:var(--warn-bg);color:var(--warn)}.st-visited{background-color:var(--info-bg);color:var(--info)}
+.st-final{background-color:var(--good-bg);color:var(--good)}.st-unavailable,.st-rejected{background-color:var(--bad-bg);color:var(--bad)}
+@media (max-width:380px){.card{grid-template-columns:88px 1fr}.counts span{font-size:10px}}
+
+.empty{background:var(--surface);border:1px dashed var(--line);border-radius:14px;padding:22px;text-align:center;color:var(--muted)}
+.empty b{color:var(--ink);display:block;margin-bottom:4px}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:10px}
+.panel h2{font-family:var(--font-display);font-size:19px;margin:0}
+.panel p{margin:0;color:var(--muted);font-size:13.5px}
+.actions{display:flex;flex-wrap:wrap;gap:6px}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:8px 12px;font-size:13.5px;font-weight:700;text-decoration:none;color:var(--ink);display:inline-flex;align-items:center;gap:6px}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.wa{background:var(--wa);border-color:var(--wa);color:#fff}
+.btn.danger{color:var(--bad)}
+.btn:disabled{opacity:.5}
+
+/* compare */
+.cmpwrap{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+table.cmp{border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums;min-width:100%}
+.cmp th,.cmp td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top;min-width:120px}
+.cmp th:first-child,.cmp td:first-child{position:sticky;left:0;background:var(--surface);min-width:96px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);z-index:1}
+.cmp thead th{font-size:14px;color:var(--ink);text-transform:none;letter-spacing:0}
+.cmp td.best{background:var(--good-bg);color:var(--good);font-weight:700}
+.cmp img{width:120px;height:80px;object-fit:cover;border-radius:8px;display:block}
+
+/* sheets */
+.sheet{position:fixed;inset:0;z-index:20;background:rgba(6,14,10,.55);display:flex;align-items:flex-end;justify-content:center}
+.sheet .box{background:var(--surface);width:100%;max-width:720px;max-height:94%;overflow:auto;border-radius:20px 20px 0 0;
+  padding:16px max(16px,env(safe-area-inset-right,0px)) calc(16px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));display:grid;gap:12px}
+.sheet .box>*{min-width:0}
+.sheet h3{margin:0;font-family:var(--font-display);font-size:22px;line-height:1.15}
+.sheet h4{margin:4px 0 -4px;font-size:12px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted)}
+.field{display:grid;gap:4px}
+.field label{font-size:12.5px;font-weight:700;color:var(--muted)}
+.field input,.field select,.field textarea{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.field textarea{min-height:72px;resize:vertical}
+.hint{font-size:12px;color:var(--muted)}
+.hint.ok{color:var(--good)}.hint.err{color:var(--bad)}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px}
+.row2>*,.row3>*{min-width:0}
+@media (max-width:400px){.row3{grid-template-columns:1fr 1fr}}
+.seg{display:flex;gap:6px;flex-wrap:wrap}
+.seg button{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:6px 12px;font-size:13px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.sheetact{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;position:sticky;bottom:calc(-16px - env(safe-area-inset-bottom,0px));background:var(--surface);padding-block:10px;margin-bottom:-6px}
+.sheetact .r{display:flex;gap:8px;margin-left:auto}
+.gallery{display:flex;gap:8px;overflow-x:auto;scroll-snap-type:x mandatory;margin-inline:-4px;padding-inline:4px}
+.gallery img{height:200px;max-width:88%;border-radius:12px;object-fit:cover;scroll-snap-align:start;flex:none;background:var(--bg)}
+.ph-edit{display:flex;gap:8px;flex-wrap:wrap}
+.ph-edit .p{position:relative;width:84px;height:84px;border-radius:10px;background:var(--bg) center/cover no-repeat}
+.ph-edit .p button{position:absolute;top:4px;right:4px;border:0;border-radius:999px;width:24px;height:24px;background:rgba(0,0,0,.6);color:#fff;font-weight:700;line-height:1;padding:0}
+.ph-edit .add{width:84px;height:84px;border:1.5px dashed var(--line);border-radius:10px;display:grid;place-items:center;color:var(--muted);font-size:12px;text-align:center;cursor:pointer;background:var(--bg)}
+.dl{display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:14px;margin:0}
+.dl dt{color:var(--muted)}.dl dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.notes{white-space:pre-wrap;background:var(--bg);border-radius:10px;padding:10px;font-size:14px;overflow-wrap:anywhere}
+.err{color:var(--bad);font-size:13px}
+
+.fab{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px) + 14px);z-index:6;
+  background:var(--accent);color:var(--accent-ink);border:0;border-radius:16px;padding:14px 18px;font-weight:700;font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+nav.tabs{position:fixed;left:0;right:0;bottom:0;z-index:7;background:var(--surface);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom,0px)}
+nav.tabs .in{max-width:720px;margin:0 auto;display:grid;grid-template-columns:repeat(3,1fr);height:var(--nav-h)}
+nav.tabs button{border:0;background:none;display:grid;place-items:center;align-content:center;gap:2px;font-size:12px;font-weight:700;color:var(--muted)}
+nav.tabs button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+nav.tabs button[aria-current="page"]{color:var(--accent)}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px) + 84px);z-index:30;
+  background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;font-size:14px;max-width:calc(100% - 32px)}
+@media (prefers-reduced-motion:no-preference){.sheet .box{animation:up .18s ease-out}@keyframes up{from{transform:translateY(24px);opacity:.6}}}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <div class="toprow">
+      <div style="min-width:0"><h1><button type="button" id="homeBtn" class="homebtn" aria-label="House Hunt, go to the list">House Hunt</button></h1><span class="sub" id="officeSub">Set your office in Settings to see commute</span></div>
+      <div class="hbtns">
+        <button class="hbtn" id="installBtn" type="button" hidden><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7 10l5 5 5-5"/><path d="M5 20h14"/></svg>Install</button>
+        <button class="hbtn" id="lockBtn" type="button"></button>
+      </div>
+    </div>
+    <div class="counts">
+      <button class="count" data-jump="active"><b id="cActive">–</b><span>In play</span></button>
+      <button class="count" data-jump="shortlist"><b id="cShort">–</b><span>Shortlist</span></button>
+      <button class="count" data-jump="visit"><b id="cVisit">–</b><span>To visit</span></button>
+      <button class="count" data-jump="gone"><b id="cGone">–</b><span>Gone</span></button>
+    </div>
+    <div class="syncnote" id="sync">Loading…</div>
+  </div>
+</header>
+
+<main><div class="wrap" id="view"></div></main>
+
+<button class="fab" id="fab" type="button" hidden>+ House</button>
+
+<nav class="tabs" aria-label="Sections"><div class="in">
+  <button type="button" data-tab="list" aria-current="page"><svg viewBox="0 0 24 24"><path d="M3 11l9-7 9 7"/><path d="M5 10v10h14V10"/><path d="M10 20v-6h4v6"/></svg>Houses</button>
+  <button type="button" data-tab="compare"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="7" height="16" rx="1.5"/><rect x="14" y="4" width="7" height="16" rx="1.5"/></svg>Compare</button>
+  <button type="button" data-tab="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Settings</button>
+</div></nav>
+
+<div id="sheetHost"></div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(function(){
+/* ---------- constants ---------- */
+const ST=[["new","To check"],["shortlisted","Shortlisted"],["visit","Visit planned"],["visited","Visited"],["final","Finalised"],["unavailable","Not available"],["rejected","Rejected"]];
+const SL=Object.fromEntries(ST);
+const GONE=new Set(["unavailable","rejected"]);
+const PARK={none:"No parking",bike:"Bike parking",car:"Car parking",both:"Car + bike parking"};
+const FURN={unfurnished:"Unfurnished",semi:"Semi-furnished",full:"Fully furnished"};
+const S={houses:[],settings:{},tab:"list",filter:"active",sort:"priority",q:"",loaded:false,pin:"",busy:0,version:0,offline:false,fetchedAt:null};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const canEdit=()=>!!S.pin;
+const inr=n=>n==null||n===""?"":"₹"+Number(n).toLocaleString("en-IN");
+const total=h=>(h.rent||0)+(h.maintenance||0);
+const digits=p=>String(p||"").replace(/\D/g,"");
+const phoneIntl=p=>{const d=digits(p);return d.length===10?"91"+d:d};
+
+/* ---------- storage (PIN stays on this phone only) ---------- */
+function loadPin(){try{return localStorage.getItem("houseHuntPin")||""}catch(e){return ""}}
+function savePin(p){try{p?localStorage.setItem("houseHuntPin",p):localStorage.removeItem("houseHuntPin")}catch(e){}}
+
+/* ---------- server ---------- */
+async function api(path,opts){
+  const r=await fetch(path,opts);const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||("HTTP "+r.status));return j;
+}
+const post=(path,b)=>api(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b)});
+function apply(d){
+  S.houses=d.houses||[];S.settings=d.settings||{};if(d.version!==undefined)S.version=d.version;
+  S.loaded=true;S.offline=false;S.fetchedAt=new Date();safeRender();
+}
+async function refresh(){try{apply(await api("/api/data",{cache:"no-store"}))}catch(e){S.offline=true;renderHeader()}}
+async function write(action,args,okMsg){
+  if(!canEdit()){toast("Unlock editing first");return null}
+  S.busy++;
+  try{const d=await post("/api/data",{action,pin:S.pin,...args});apply(d);if(okMsg)toast(okMsg);return d}
+  catch(e){handleErr(e);return null}
+  finally{S.busy--}
+}
+function handleErr(e){
+  const m=String(e&&e.message||e);
+  if(m.includes("PIN_INVALID")){S.pin="";savePin("");render();toast("PIN no longer valid. Unlock again.")}
+  else toast(m&&!m.startsWith("HTTP")&&m.length<90?m:"Couldn't save. Try again.");
+}
+// Live sync: a tiny "anything new?" check every 5 seconds while the app is on screen
+const LIVE_MS=5000;
+async function liveCheck(){
+  if(document.visibilityState!=="visible"||S.busy||!S.loaded)return;
+  try{const d=await api("/api/data?since="+S.version,{cache:"no-store"});if(d.changed===false){if(S.offline){S.offline=false;renderHeader()}}else apply(d)}
+  catch(e){if(!S.offline){S.offline=true;renderHeader()}}
+}
+(function loop(){setTimeout(async()=>{await liveCheck();loop()},LIVE_MS)})();
+
+/* ---------- location + commute ---------- */
+function coordsFrom(text){
+  let s=String(text||"");try{s=decodeURIComponent(s)}catch(e){}
+  const pats=[/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/,/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/,
+    /[?&](?:q|query|ll|destination|center|daddr)=(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/,/(?:^|[^\d.])(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/];
+  for(const p of pats){const m=s.match(p);if(m)return {lat:+m[1],lng:+m[2]}}
+  return null;
+}
+async function resolveLink(link){
+  const c=coordsFrom(link);if(c)return c;
+  if(!/^https?:\/\//i.test(link))return null;
+  if(!canEdit())return null;
+  try{return await post("/api/resolve",{pin:S.pin,url:link})}catch(e){return null}
+}
+// Phone GPS. Asks permission the first time; accuracy is usually within 10–30 m outdoors.
+function hereNow(){
+  return new Promise((res,rej)=>{
+    if(!navigator.geolocation)return rej(new Error("This browser can't share location. Paste a map link instead."));
+    navigator.geolocation.getCurrentPosition(p=>res({lat:p.coords.latitude,lng:p.coords.longitude,acc:p.coords.accuracy}),
+      e=>rej(new Error(e.code===1?"Location permission was denied. Allow location for this site in your browser settings, then try again.":"Couldn't get your location. Step outside or try again.")),
+      {enableHighAccuracy:true,timeout:15000,maximumAge:0});
+  });
+}
+function office(){const lat=parseFloat(S.settings.officeLat),lng=parseFloat(S.settings.officeLng);return isFinite(lat)&&isFinite(lng)?{lat,lng,name:S.settings.officeName||"Office"}:null}
+function kmBetween(a,b){const R=6371,t=x=>x*Math.PI/180,dLa=t(b.lat-a.lat),dLo=t(b.lng-a.lng);
+  const h=Math.sin(dLa/2)**2+Math.cos(t(a.lat))*Math.cos(t(b.lat))*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
+// Straight-line distance × 1.35 approximates road distance in a city
+function distKm(h){const o=office();if(!o||h.lat==null||h.lng==null)return null;return kmBetween(h,o)*1.35}
+function walkEst(h){const d=distKm(h);return d==null?null:Math.round(d/4.5*60)}
+function dirUrl(h,mode){const o=office();if(!o||h.lat==null)return "";return `https://www.google.com/maps/dir/?api=1&origin=${h.lat},${h.lng}&destination=${o.lat},${o.lng}&travelmode=${mode}`}
+function mapUrl(h){if(h.lat!=null)return `https://www.google.com/maps/search/?api=1&query=${h.lat},${h.lng}`;return h.mapLink||""}
+function fmtMin(m){if(m==null)return "";if(m<60)return m+" min";const hh=Math.floor(m/60),mm=m%60;return hh+" h"+(mm?" "+mm+" min":"")}
+function commuteHtml(h){
+  const d=distKm(h),parts=[];
+  if(d!=null)parts.push(`<span><b>${d<10?d.toFixed(1):Math.round(d)} km</b></span>`);
+  if(h.walkMin!=null)parts.push(`<span>Walk <b>${fmtMin(h.walkMin)}</b></span>`);
+  else if(walkEst(h)!=null)parts.push(`<span>Walk <i>~${fmtMin(walkEst(h))}</i></span>`);
+  if(h.transitMin!=null)parts.push(`<span>Bus/metro <b>${fmtMin(h.transitMin)}</b></span>`);
+  if(!parts.length)return office()?(h.lat==null?`<span>Add a map link to see commute</span>`:""):"";
+  return parts.join("");
+}
+
+/* ---------- helpers ---------- */
+function toast(m){const t=$("#toast");t.textContent=m;t.hidden=false;clearTimeout(toast._t);toast._t=setTimeout(()=>t.hidden=true,2400)}
+function photoUrl(id){return "/api/photo?id="+encodeURIComponent(id)}
+function houseName(h){return h.title||h.locality||"Untitled"}
+function stars(p){return "★".repeat(p)+"☆".repeat(3-p)}
+function factsHtml(h){
+  const f=[];
+  if(h.bhk)f.push(`<span class="fact">${esc(h.bhk)} BHK</span>`);
+  if(h.sqft)f.push(`<span class="fact">${Number(h.sqft).toLocaleString("en-IN")} sq ft</span>`);
+  if(h.floor)f.push(`<span class="fact">Floor ${esc(h.floor)}</span>`);
+  if(h.parking)f.push(`<span class="fact ${h.parking==="none"?"bad":"good"}">${PARK[h.parking]}</span>`);
+  if(h.gated===true)f.push(`<span class="fact good">Gated</span>`);else if(h.gated===false)f.push(`<span class="fact">Not gated</span>`);
+  if(h.furnishing)f.push(`<span class="fact">${FURN[h.furnishing]}</span>`);
+  if(h.contactType)f.push(`<span class="fact">${h.contactType==="owner"?"Owner":"Broker"}</span>`);
+  return f.join("");
+}
+function statusSelect(h){return `<select class="status st-${h.status}" data-status="${esc(h.id)}" aria-label="Status"${canEdit()?"":" disabled"}>${ST.map(([v,l])=>`<option value="${v}"${v===h.status?" selected":""}>${l}</option>`).join("")}</select>`}
+
+/* ---------- header ---------- */
+function renderHeader(){
+  const H=S.houses,L=S.loaded;
+  $("#cActive").textContent=L?H.filter(h=>!GONE.has(h.status)).length:"–";
+  $("#cShort").textContent=L?H.filter(h=>["shortlisted","visit","visited","final"].includes(h.status)).length:"–";
+  $("#cVisit").textContent=L?H.filter(h=>h.status==="visit").length:"–";
+  $("#cGone").textContent=L?H.filter(h=>GONE.has(h.status)).length:"–";
+  const o=office();$("#officeSub").textContent=o?"Commute to "+o.name:"Set your office in Settings to see commute";
+  $("#sync").textContent=S.offline?"Offline · showing the last list":S.fetchedAt?("Live · updated "+S.fetchedAt.toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"})+(canEdit()?"":" · View only")):"Loading…";
+  $("#lockBtn").innerHTML=canEdit()
+    ?`<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 7.5-2"/></svg>Editing`
+    :`<svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Unlock`;
+  $("#fab").hidden=!canEdit()||S.tab!=="list";
+}
+
+/* ---------- list ---------- */
+const FILTERS=[["active","In play",h=>!GONE.has(h.status)],["shortlist","Shortlist",h=>["shortlisted","visit","visited","final"].includes(h.status)],
+  ["visit","To visit",h=>h.status==="visit"],["new","To check",h=>h.status==="new"],["gone","Not available / rejected",h=>GONE.has(h.status)],["all","All",()=>true]];
+const SORTS=[["priority","Priority"],["cost","Lowest rent"],["distance","Nearest"],["area","Largest"],["newest","Newest"]];
+function sorted(list){
+  const big=1e12,by={
+    priority:(a,b)=>(b.priority||0)-(a.priority||0)||(total(a)||big)-(total(b)||big),
+    cost:(a,b)=>(total(a)||big)-(total(b)||big),
+    distance:(a,b)=>(distKm(a)??big)-(distKm(b)??big),
+    area:(a,b)=>(b.sqft||0)-(a.sqft||0),
+    newest:(a,b)=>String(b.created).localeCompare(String(a.created))};
+  return list.slice().sort(by[S.sort]||by.priority);
+}
+function card(h){
+  const ph=h.photos&&h.photos[0];
+  return `<article class="card${GONE.has(h.status)?" dim":""}">
+    <button class="thumb" data-open="${esc(h.id)}" aria-label="Open ${esc(houseName(h))}" style="${ph?`background-image:url('${photoUrl(ph)}')`:""}">${ph?(h.photos.length>1?`<span class="pc">${h.photos.length}</span>`:""):"No photo"}</button>
+    <div class="cbody">
+      <div class="ctop"><button class="ctitle" data-open="${esc(h.id)}">${esc(houseName(h))}${h.title&&h.locality?`<small>${esc(h.locality)}</small>`:""}</button>
+        <button class="stars${h.priority?"":" none"}" data-star="${esc(h.id)}" aria-label="Priority ${h.priority||0} of 3"${canEdit()?"":" disabled"}>${stars(h.priority||0)}</button></div>
+      ${total(h)?`<div class="money">${inr(total(h))}<small> /month${h.maintenance?` · ${inr(h.rent)} + ${inr(h.maintenance)} maint.`:""}</small></div>`:""}
+      ${factsHtml(h)?`<div class="facts">${factsHtml(h)}</div>`:""}
+      <div class="commute">${commuteHtml(h)}</div>
+      ${statusSelect(h)}
+    </div>
+  </article>`;
+}
+function renderList(){
+  const f=FILTERS.find(x=>x[0]===S.filter)[2],q=S.q.trim().toLowerCase();
+  const base=S.houses.filter(h=>!q||[h.title,h.locality,h.notes,h.contactName,h.bhk].join(" ").toLowerCase().includes(q));
+  const list=sorted(base.filter(f));
+  const counts=Object.fromEntries(FILTERS.map(([k,,fn])=>[k,base.filter(fn).length]));
+  let body;
+  if(!S.loaded)body=`<div class="empty"><b>Loading houses…</b></div>`;
+  else if(!S.houses.length)body=`<div class="empty"><b>No houses yet</b>${canEdit()?"Tap <b>+ House</b> to add the first one. Only a name or locality is needed; fill in the rest as you learn more.":"Houses will appear here once they're added."}</div>`;
+  else if(!list.length)body=`<div class="empty"><b>Nothing here</b>Try another filter.</div>`;
+  else body=`<div class="list">${list.map(card).join("")}</div>`;
+  $("#view").innerHTML=`<div class="toolbar">
+    <div class="search"><input id="q" type="search" placeholder="Search name, area, notes" value="${esc(S.q)}" aria-label="Search">
+      <select id="sort" aria-label="Sort">${SORTS.map(([k,l])=>`<option value="${k}"${S.sort===k?" selected":""}>${l}</option>`).join("")}</select></div>
+    <div class="chips">${FILTERS.map(([k,l])=>`<button class="chip" data-filter="${k}" aria-pressed="${S.filter===k}">${l}<span class="n">${counts[k]}</span></button>`).join("")}</div>
+  </div>${body}`;
+  const qi=$("#q");qi.addEventListener("input",()=>{S.q=qi.value;const p=qi.selectionStart;renderList();const n=$("#q");n.focus();try{n.setSelectionRange(p,p)}catch(e){}});
+  $("#sort").addEventListener("change",e=>{S.sort=e.target.value;renderList()});
+}
+
+/* ---------- compare ---------- */
+function renderCompare(){
+  let hs=S.houses.filter(h=>["shortlisted","visit","visited","final"].includes(h.status));
+  let note="Shortlisted houses side by side. The best value in each row is highlighted.";
+  if(!hs.length){hs=S.houses.filter(h=>!GONE.has(h.status)&&h.priority>=2);note="Nothing shortlisted yet, so this shows houses with 2 or more stars."}
+  hs=sorted(hs).slice(0,12);
+  if(!hs.length){$("#view").innerHTML=`<div class="empty"><b>Nothing to compare yet</b>Mark houses as <b>Shortlisted</b> (or give them 2+ stars) and they'll line up here.</div>`;return}
+  const rows=[
+    ["Photo",h=>h.photos&&h.photos[0]?`<img src="${photoUrl(h.photos[0])}" alt="">`:"–"],
+    ["Priority",h=>stars(h.priority||0),h=>-(h.priority||0)],
+    ["Status",h=>SL[h.status]],
+    ["Total / month",h=>total(h)?inr(total(h)):"–",h=>total(h)||null],
+    ["Rent",h=>inr(h.rent)||"–",h=>h.rent],
+    ["Maintenance",h=>inr(h.maintenance)||"–",h=>h.maintenance],
+    ["Deposit",h=>inr(h.deposit)||"–",h=>h.deposit],
+    ["BHK",h=>h.bhk||"–"],
+    ["Area",h=>h.sqft?Number(h.sqft).toLocaleString("en-IN")+" sq ft":"–",h=>h.sqft?-h.sqft:null],
+    ["₹ per sq ft",h=>h.sqft&&total(h)?"₹"+(total(h)/h.sqft).toFixed(1):"–",h=>h.sqft&&total(h)?total(h)/h.sqft:null],
+    ["Floor",h=>h.floor||"–"],
+    ["Parking",h=>PARK[h.parking]||"–"],
+    ["Gated",h=>h.gated===true?"Yes":h.gated===false?"No":"–"],
+    ["Furnishing",h=>FURN[h.furnishing]||"–"],
+    ["Distance",h=>distKm(h)!=null?distKm(h).toFixed(1)+" km":"–",h=>distKm(h)],
+    ["Walk",h=>h.walkMin!=null?fmtMin(h.walkMin):walkEst(h)!=null?"~"+fmtMin(walkEst(h)):"–",h=>h.walkMin??walkEst(h)],
+    ["Bus / metro",h=>h.transitMin!=null?fmtMin(h.transitMin):"–",h=>h.transitMin],
+    ["Contact",h=>[h.contactType==="owner"?"Owner":h.contactType==="broker"?"Broker":"",h.contactName].filter(Boolean).join(" · ")||"–"],
+    ["Available",h=>h.availableFrom?new Date(h.availableFrom+"T00:00").toLocaleDateString(undefined,{day:"numeric",month:"short"}):"–"],
+  ];
+  const best=fn=>{const v=hs.map(fn).filter(x=>x!=null&&isFinite(x));return v.length>1?Math.min(...v):null};
+  $("#view").innerHTML=`<p style="margin:0;color:var(--muted);font-size:13.5px">${note}</p>
+  <div class="cmpwrap"><table class="cmp"><thead><tr><th></th>${hs.map(h=>`<th><button class="ctitle" data-open="${esc(h.id)}">${esc(houseName(h))}</button></th>`).join("")}</tr></thead>
+  <tbody>${rows.map(([label,show,score])=>{const b=score?best(score):null;
+    return `<tr><td>${label}</td>${hs.map(h=>{const s=score?score(h):null;return `<td class="${b!=null&&s===b?"best":""}">${show(h)}</td>`}).join("")}</tr>`}).join("")}</tbody></table></div>`;
+}
+
+/* ---------- settings ---------- */
+function renderSettings(){
+  const o=office();
+  $("#view").innerHTML=`<section class="panel">
+    <h2>Office</h2>
+    <p>Distance and walking estimates are measured from here. Paste a Google Maps link to the office (Share → Copy link) or its coordinates.</p>
+    ${canEdit()?`<form id="offForm" class="panel" style="padding:0;border:0">
+      <div class="field"><label for="o-name">Name</label><input id="o-name" value="${esc(S.settings.officeName||"")}" placeholder="e.g. Kochi office"></div>
+      <div class="field"><label for="o-link">Google Maps link or coordinates</label><input id="o-link" value="${esc(S.settings.officeLink||"")}" placeholder="https://maps.app.goo.gl/…  or  10.0089, 76.3628"></div>
+      <button type="button" class="btn" id="o-here" style="justify-self:start">📍 Use my current location</button>
+      <div class="hint ${o?"ok":""}" id="o-hint">${o?`Location set (${o.lat.toFixed(5)}, ${o.lng.toFixed(5)})`:"No location yet"}</div>
+      <div class="actions"><button class="btn primary" type="submit" id="o-save">Save office</button>${o?`<a class="btn" href="https://www.google.com/maps/search/?api=1&query=${o.lat},${o.lng}" target="_blank" rel="noopener">Check on map</a>`:""}</div>
+    </form>`:`<p>${o?esc(o.name):"Not set yet."} Unlock editing to change it.</p>`}
+  </section>
+  <section class="panel">
+    <h2>About commute times</h2>
+    <p>Distance is the straight line to the office × 1.35, which is close to road distance in a city. Walking time is estimated at 4.5 km/h and shown with a ~ until you enter the real time. For exact walking and bus/metro times, open a house and tap <b>Walking route</b> or <b>Bus/metro route</b>, then type the minutes Google Maps shows.</p>
+  </section>`;
+  const f=$("#offForm");if(!f)return;
+  $("#o-here").addEventListener("click",async()=>{
+    const hint=$("#o-hint");hint.className="hint";hint.textContent="Getting your location…";
+    const c=await hereNow().catch(err=>{hint.className="hint err";hint.textContent=err.message;return null});
+    if(c){$("#o-link").value=c.lat.toFixed(6)+", "+c.lng.toFixed(6);hint.className="hint";hint.textContent="Got it. Tap Save office to keep it."}
+  });
+  f.addEventListener("submit",async e=>{e.preventDefault();
+    const name=$("#o-name").value.trim(),link=$("#o-link").value.trim(),hint=$("#o-hint"),b=$("#o-save");
+    b.disabled=true;hint.className="hint";hint.textContent="Finding the location…";
+    const c=link?await resolveLink(link):null;
+    if(link&&!c){hint.className="hint err";hint.textContent="Couldn't find a location in that link. Try the coordinates instead (long-press the office in Google Maps to copy them).";b.disabled=false;return}
+    await write("saveSettings",{values:{officeName:name,officeLink:link,officeLat:c?String(c.lat):"",officeLng:c?String(c.lng):""}},"Office saved");
+    b.disabled=false;
+  });
+}
+
+/* ---------- render ---------- */
+function render(){
+  renderHeader();
+  document.querySelectorAll("nav.tabs button").forEach(b=>b.setAttribute("aria-current",b.dataset.tab===S.tab?"page":"false"));
+  if(S.tab==="list")renderList();else if(S.tab==="compare")renderCompare();else renderSettings();
+}
+function safeRender(){
+  const a=document.activeElement;
+  if($("#sheetHost").innerHTML){renderHeader();if(S.openId&&$("#detail"))openDetail(S.openId,true);return}
+  if(a&&["q","o-name","o-link"].includes(a.id)){renderHeader();return}
+  render();
+}
+
+/* ---------- sheets ---------- */
+function closeSheet(){$("#sheetHost").innerHTML="";S.openId=null;render()}
+function bindClose(){const c=$("#cancel");if(c)c.onclick=closeSheet;$("#sh").addEventListener("click",e=>{if(e.target.id==="sh")closeSheet()})}
+
+function openDetail(id,keepScroll){
+  const h=S.houses.find(x=>x.id===id);if(!h){closeSheet();return}
+  S.openId=id;
+  const prevScroll=keepScroll&&$("#sh .box")?$("#sh .box").scrollTop:0;
+  const rows=[];
+  const add=(k,v)=>{if(v!==""&&v!=null)rows.push(`<dt>${k}</dt><dd>${v}</dd>`)};
+  add("Rent",inr(h.rent));add("Maintenance",inr(h.maintenance));add("Deposit",inr(h.deposit));
+  add("Size",[h.bhk?esc(h.bhk)+" BHK":"",h.sqft?Number(h.sqft).toLocaleString("en-IN")+" sq ft":""].filter(Boolean).join(" · "));
+  add("Floor",esc(h.floor));add("Parking",PARK[h.parking]||"");add("Gated",h.gated===true?"Yes":h.gated===false?"No":"");
+  add("Furnishing",FURN[h.furnishing]||"");
+  add("Contact",[h.contactType==="owner"?"Owner":h.contactType==="broker"?"Broker":"",esc(h.contactName),h.contactPhone?`<span style="user-select:all">${esc(h.contactPhone)}</span>`:""].filter(Boolean).join(" · "));
+  add("Available from",h.availableFrom?new Date(h.availableFrom+"T00:00").toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"}):"");
+  add("Visit",h.visitAt?new Date(h.visitAt).toLocaleString(undefined,{weekday:"short",day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}):"");
+  const d=distKm(h);
+  add("Distance",d!=null?d.toFixed(1)+" km (approx. road)":"");
+  add("Walk",h.walkMin!=null?fmtMin(h.walkMin):walkEst(h)!=null?"~"+fmtMin(walkEst(h))+" (estimate)":"");
+  add("Bus / metro",h.transitMin!=null?fmtMin(h.transitMin):"");
+  const links=[];
+  if(h.contactPhone){links.push(`<a class="btn" href="tel:${esc(digits(h.contactPhone))}">Call</a>`);links.push(`<a class="btn wa" href="https://wa.me/${phoneIntl(h.contactPhone)}" target="_blank" rel="noopener">WhatsApp</a>`)}
+  if(mapUrl(h))links.push(`<a class="btn" href="${esc(mapUrl(h))}" target="_blank" rel="noopener">Map</a>`);
+  if(dirUrl(h,"walking"))links.push(`<a class="btn" href="${esc(dirUrl(h,"walking"))}" target="_blank" rel="noopener">Walking route</a>`);
+  if(dirUrl(h,"transit"))links.push(`<a class="btn" href="${esc(dirUrl(h,"transit"))}" target="_blank" rel="noopener">Bus/metro route</a>`);
+  if(h.listingLink)links.push(`<a class="btn" href="${esc(h.listingLink)}" target="_blank" rel="noopener">Listing</a>`);
+  $("#sheetHost").innerHTML=`<div class="sheet" id="sh"><div class="box" id="detail">
+    ${h.photos&&h.photos.length?`<div class="gallery">${h.photos.map(p=>`<a href="${photoUrl(p)}" target="_blank" rel="noopener"><img src="${photoUrl(p)}" alt="" loading="lazy"></a>`).join("")}</div>`:""}
+    <div class="ctop"><h3>${esc(houseName(h))}${h.title&&h.locality?`<br><small style="font-family:var(--font-body);font-size:14px;font-weight:400;color:var(--muted)">${esc(h.locality)}</small>`:""}</h3>
+      <button class="stars${h.priority?"":" none"}" data-star="${esc(h.id)}" style="font-size:24px"${canEdit()?"":" disabled"}>${stars(h.priority||0)}</button></div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">${total(h)?`<span class="money">${inr(total(h))}<small> /month</small></span>`:""}${statusSelect(h)}</div>
+    ${links.length?`<div class="actions">${links.join("")}</div>`:""}
+    ${rows.length?`<dl class="dl">${rows.join("")}</dl>`:""}
+    ${h.notes?`<div class="notes">${esc(h.notes)}</div>`:""}
+    <div class="sheetact">${canEdit()?`<button type="button" class="btn danger" data-gone="${esc(h.id)}"${GONE.has(h.status)?" hidden":""}>Not available</button>`:""}
+      <div class="r"><button type="button" class="btn" id="cancel">Close</button>${canEdit()?`<button type="button" class="btn primary" data-edit="${esc(h.id)}">Edit</button>`:""}</div></div>
+  </div></div>`;
+  bindClose();
+  if(prevScroll)$("#sh .box").scrollTop=prevScroll;
+}
+
+/* photo resize on the phone before upload: max 1280px, JPEG ~75% (usually 150–300 KB) */
+async function shrink(file){
+  const img=await new Promise((res,rej)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>{URL.revokeObjectURL(u);res(i)};i.onerror=rej;i.src=u});
+  const max=1280,sc=Math.min(1,max/Math.max(img.naturalWidth,img.naturalHeight));
+  const c=document.createElement("canvas");c.width=Math.round(img.naturalWidth*sc);c.height=Math.round(img.naturalHeight*sc);
+  c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  return c.toDataURL("image/jpeg",0.75);
+}
+async function uploadPhotos(houseId,files,status){
+  let ok=0;
+  for(let i=0;i<files.length;i++){
+    if(status)status.textContent=`Uploading photo ${i+1} of ${files.length}…`;
+    try{const data=await shrink(files[i]);await post("/api/photo",{pin:S.pin,houseId,type:"image/jpeg",data});ok++}
+    catch(e){handleErr(e)}
+  }
+  return ok;
+}
+
+function seg(id,opts,val){return `<div class="seg" id="${id}" data-val="${esc(val??"")}">${opts.map(([v,l])=>`<button type="button" data-v="${esc(v)}" aria-pressed="${String(val??"")===v}">${l}</button>`).join("")}</div>`}
+function segVal(id){return $("#"+id).dataset.val}
+
+function openForm(h){
+  const isNew=!h;h=h||{status:"new",priority:0,photos:[]};S.openId=null;
+  const v=k=>esc(h[k]??"");
+  let pending=[];
+  $("#sheetHost").innerHTML=`<div class="sheet" id="sh"><form class="box" id="hForm" autocomplete="off">
+    <h3>${isNew?"Add a house":"Edit house"}</h3>
+    <div class="field"><label for="f-title">Name</label><input id="f-title" value="${v("title")}" placeholder="e.g. Skyline Apartments 4B, or Owner's name"></div>
+    <div class="field"><label for="f-loc">Locality</label><input id="f-loc" value="${v("locality")}" placeholder="e.g. Kakkanad"></div>
+    <div class="field"><label for="f-map">Google Maps link</label><input id="f-map" value="${v("mapLink")}" placeholder="Share → Copy link, or paste coordinates">
+      <button type="button" class="btn" id="f-here" style="justify-self:start">📍 Use my current location</button>
+      <div class="hint" id="f-maphint">${h.lat!=null?`Location set${distKm(h)!=null?` · about ${distKm(h).toFixed(1)} km from the office`:""}`:"Used for distance and routes to the office"}</div></div>
+    <div class="row2"><div class="field"><label for="f-status">Status</label><select id="f-status">${ST.map(([s,l])=>`<option value="${s}"${s===h.status?" selected":""}>${l}</option>`).join("")}</select></div>
+      <div class="field"><label>Priority</label>${seg("f-pri",[["0","–"],["1","★"],["2","★★"],["3","★★★"]],String(h.priority||0))}</div></div>
+
+    <h4>Cost</h4>
+    <div class="row3"><div class="field"><label for="f-rent">Rent ₹</label><input id="f-rent" inputmode="numeric" value="${v("rent")}"></div>
+      <div class="field"><label for="f-maint">Maintenance ₹</label><input id="f-maint" inputmode="numeric" value="${v("maintenance")}"></div>
+      <div class="field"><label for="f-dep">Deposit ₹</label><input id="f-dep" inputmode="numeric" value="${v("deposit")}"></div></div>
+
+    <h4>The house</h4>
+    <div class="row3"><div class="field"><label for="f-bhk">BHK</label><input id="f-bhk" inputmode="decimal" value="${v("bhk")}" placeholder="2"></div>
+      <div class="field"><label for="f-sqft">Area (sq ft)</label><input id="f-sqft" inputmode="numeric" value="${v("sqft")}"></div>
+      <div class="field"><label for="f-floor">Floor</label><input id="f-floor" value="${v("floor")}" placeholder="3 of 10"></div></div>
+    <div class="field"><label>Parking</label>${seg("f-park",[["none","None"],["bike","Bike"],["car","Car"],["both","Car + bike"]],h.parking)}</div>
+    <div class="row2"><div class="field"><label>Gated community</label>${seg("f-gated",[["yes","Yes"],["no","No"]],h.gated===true?"yes":h.gated===false?"no":"")}</div>
+      <div class="field"><label for="f-furn">Furnishing</label><select id="f-furn"><option value="">–</option>${Object.entries(FURN).map(([k,l])=>`<option value="${k}"${h.furnishing===k?" selected":""}>${l}</option>`).join("")}</select></div></div>
+
+    <h4>Contact</h4>
+    <div class="field"><label>Listed by</label>${seg("f-ctype",[["owner","Owner"],["broker","Broker"]],h.contactType)}</div>
+    <div class="row2"><div class="field"><label for="f-cname">Name</label><input id="f-cname" value="${v("contactName")}"></div>
+      <div class="field"><label for="f-cphone">Phone</label><input id="f-cphone" inputmode="tel" value="${v("contactPhone")}"></div></div>
+    <div class="field"><label for="f-listing">Listing link</label><input id="f-listing" value="${v("listingLink")}" placeholder="NoBroker, 99acres, MagicBricks, Facebook…"></div>
+
+    <h4>Commute to office</h4>
+    <div class="row2"><div class="field"><label for="f-walk">Walk (minutes)</label><input id="f-walk" inputmode="numeric" value="${v("walkMin")}" placeholder="${walkEst(h)!=null?"~"+walkEst(h):""}"></div>
+      <div class="field"><label for="f-transit">Bus/metro (minutes)</label><input id="f-transit" inputmode="numeric" value="${v("transitMin")}"></div></div>
+    <div class="hint">Leave walking blank to use the estimate. Use the route buttons on the house page to get exact times from Google Maps.</div>
+
+    <h4>Dates & notes</h4>
+    <div class="row2"><div class="field"><label for="f-avail">Available from</label><input id="f-avail" type="date" value="${v("availableFrom")}"></div>
+      <div class="field"><label for="f-visit">Visit</label><input id="f-visit" type="datetime-local" value="${v("visitAt")}"></div></div>
+    <div class="field"><label for="f-notes">Notes</label><textarea id="f-notes" placeholder="Water supply, power backup, pets, neighbours, smell, light…">${esc(h.notes||"")}</textarea></div>
+
+    <h4>Photos</h4>
+    <div class="ph-edit" id="phEdit">
+      ${(h.photos||[]).map(p=>`<div class="p" style="background-image:url('${photoUrl(p)}')"><button type="button" data-delphoto="${esc(p)}" aria-label="Remove photo">×</button></div>`).join("")}
+      <label class="add" for="f-photos">+ Add<br>photos</label>
+    </div>
+    <input id="f-photos" type="file" accept="image/*" multiple hidden>
+    <div class="hint" id="f-phhint"></div>
+
+    <div class="err" id="f-err" hidden></div>
+    <div class="sheetact">${isNew?"":`<button type="button" class="btn danger" id="delHouse">Delete</button>`}
+      <div class="r"><button type="button" class="btn" id="cancel">Cancel</button><button class="btn primary" type="submit" id="saveBtn">${isNew?"Add house":"Save"}</button></div></div>
+  </form></div>`;
+  bindClose();
+  document.querySelectorAll("#hForm .seg").forEach(g=>g.addEventListener("click",e=>{const b=e.target.closest("button[data-v]");if(!b)return;
+    const nv=g.dataset.val===b.dataset.v&&g.id!=="f-pri"?"":b.dataset.v;g.dataset.val=nv;g.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.v===nv)))}));
+  // map link → coordinates
+  let coords=h.lat!=null?{lat:h.lat,lng:h.lng}:null,lastLink=h.mapLink||"";
+  const mapIn=$("#f-map"),mh=$("#f-maphint");
+  async function checkMap(){
+    const link=mapIn.value.trim();if(link===lastLink)return;lastLink=link;
+    if(!link){coords=null;mh.className="hint";mh.textContent="Used for distance and routes to the office";return}
+    mh.className="hint";mh.textContent="Finding the location…";
+    const c=await resolveLink(link);
+    if(c){coords=c;const d=distKm({lat:c.lat,lng:c.lng});mh.className="hint ok";mh.textContent="Location found"+(d!=null?` · about ${d.toFixed(1)} km from the office (walk ~${fmtMin(Math.round(d/4.5*60))})`:"");$("#f-walk").placeholder=d!=null?"~"+Math.round(d/4.5*60):""}
+    else{coords=null;mh.className="hint err";mh.textContent="Couldn't read a location from that. Paste the coordinates instead (long-press the spot in Google Maps)."}
+  }
+  mapIn.addEventListener("change",checkMap);
+  $("#f-here").addEventListener("click",async()=>{
+    const btn=$("#f-here");btn.disabled=true;mh.className="hint";mh.textContent="Getting your location…";
+    const c=await hereNow().catch(err=>{mh.className="hint err";mh.textContent=err.message;return null});
+    btn.disabled=false;if(!c)return;
+    mapIn.value=c.lat.toFixed(6)+", "+c.lng.toFixed(6);await checkMap();
+  });mapIn.addEventListener("paste",()=>setTimeout(checkMap,50));
+  // photos
+  const phHint=$("#f-phhint");
+  $("#f-photos").addEventListener("change",e=>{
+    const files=[...e.target.files];e.target.value="";
+    for(const f of files){pending.push(f);const u=URL.createObjectURL(f);const d=document.createElement("div");d.className="p";d.style.backgroundImage=`url('${u}')`;
+      const x=document.createElement("button");x.type="button";x.textContent="×";x.setAttribute("aria-label","Remove photo");x.onclick=()=>{pending=pending.filter(p=>p!==f);d.remove()};d.appendChild(x);
+      $("#phEdit").insertBefore(d,$("#phEdit .add"))}
+    phHint.textContent=pending.length?`${pending.length} new photo${pending.length>1?"s":""} will upload when you save`:"";
+  });
+  $("#phEdit").addEventListener("click",async e=>{const b=e.target.closest("[data-delphoto]");if(!b)return;
+    if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="✓";b.style.background="var(--bad)";setTimeout(()=>{if(b.isConnected){b.dataset.armed="";b.textContent="×";b.style.background=""}},2500);return}
+    b.disabled=true;
+    try{await post("/api/photo",{pin:S.pin,houseId:h.id,remove:b.dataset.delphoto});b.parentElement.remove();toast("Photo removed")}catch(err){handleErr(err);b.disabled=false}
+  });
+  if(!isNew){let armed=false;$("#delHouse").onclick=async e=>{if(!armed){armed=true;e.target.textContent="Tap again to delete";return}
+    e.target.disabled=true;if(await write("deleteHouse",{id:h.id},"House deleted"))closeSheet();else e.target.disabled=false}}
+  $("#hForm").addEventListener("submit",async e=>{e.preventDefault();
+    const err=$("#f-err"),b=$("#saveBtn");err.hidden=true;
+    if(!$("#f-title").value.trim()&&!$("#f-loc").value.trim()){err.textContent="Add a name or locality.";err.hidden=false;return}
+    b.disabled=true;b.textContent="Saving…";
+    if(mapIn.value.trim()!==lastLink)await checkMap();
+    const g=segVal("f-gated");
+    const house={id:isNew?"":h.id,title:$("#f-title").value,locality:$("#f-loc").value,mapLink:mapIn.value,lat:coords?coords.lat:"",lng:coords?coords.lng:"",
+      status:$("#f-status").value,priority:segVal("f-pri"),rent:$("#f-rent").value,maintenance:$("#f-maint").value,deposit:$("#f-dep").value,
+      bhk:$("#f-bhk").value,sqft:$("#f-sqft").value,floor:$("#f-floor").value,parking:segVal("f-park"),gated:g===""?null:g,furnishing:$("#f-furn").value,
+      contactType:segVal("f-ctype"),contactName:$("#f-cname").value,contactPhone:$("#f-cphone").value,listingLink:$("#f-listing").value,
+      walkMin:$("#f-walk").value,transitMin:$("#f-transit").value,availableFrom:$("#f-avail").value,visitAt:$("#f-visit").value,notes:$("#f-notes").value};
+    const d=await write("saveHouse",{house},null);
+    if(!d){b.disabled=false;b.textContent=isNew?"Add house":"Save";return}
+    const id=d.savedId||h.id;
+    if(pending.length){S.busy++;const n=await uploadPhotos(id,pending,phHint);S.busy--;await refresh();toast(n===pending.length?(isNew?"House added":"Saved"):`Saved, but ${pending.length-n} photo(s) failed`)}
+    else toast(isNew?"House added":"Saved");
+    $("#sheetHost").innerHTML="";openDetail(id);
+  });
+  if(isNew)setTimeout(()=>$("#f-title").focus(),60);
+}
+
+function openUnlock(){
+  if(canEdit()){
+    $("#sheetHost").innerHTML=`<div class="sheet" id="sh"><div class="box"><h3>Editing is on</h3>
+      <p style="margin:0;color:var(--muted)">This phone can add and change houses. Lock it before handing the phone to someone else.</p>
+      <div class="sheetact"><div class="r"><button type="button" class="btn" id="cancel">Close</button><button type="button" class="btn primary" id="lockNow">Lock this phone</button></div></div></div></div>`;
+    bindClose();$("#lockNow").onclick=()=>{S.pin="";savePin("");closeSheet();toast("Locked. View only.")};return;
+  }
+  $("#sheetHost").innerHTML=`<div class="sheet" id="sh"><form class="box" id="pinForm">
+    <h3>Unlock editing</h3>
+    <p style="margin:0;color:var(--muted)">Enter the edit PIN you set in Vercel (EDIT_PIN). This phone will remember it.</p>
+    <div class="field"><label for="pin">Edit PIN</label><input id="pin" inputmode="numeric" autocomplete="off" required></div>
+    <div class="err" id="pinErr" hidden>That PIN didn't match.</div>
+    <div class="sheetact"><div class="r"><button type="button" class="btn" id="cancel">Cancel</button><button class="btn primary" type="submit" id="pinBtn">Unlock</button></div></div>
+  </form></div>`;
+  bindClose();setTimeout(()=>$("#pin").focus(),50);
+  $("#pinForm").addEventListener("submit",async e=>{e.preventDefault();
+    const p=$("#pin").value.trim(),b=$("#pinBtn");b.disabled=true;
+    try{const r=await post("/api/data",{action:"checkPin",pin:p});if(r.ok){S.pin=p;savePin(p);closeSheet();toast("Editing unlocked")}else{$("#pinErr").hidden=false;b.disabled=false}}
+    catch(err){toast("Couldn't check the PIN. Try again.");b.disabled=false}
+  });
+}
+
+/* ---------- events ---------- */
+document.addEventListener("click",async e=>{
+  const t=e.target.closest("[data-tab],[data-filter],[data-jump],[data-open],[data-star],[data-edit],[data-gone],#lockBtn,#homeBtn,#fab");
+  if(!t)return;
+  if(t.dataset.tab){S.tab=t.dataset.tab;closeSheetSilently();render();scrollTo(0,0);return}
+  if(t.dataset.filter){S.filter=t.dataset.filter;renderList();return}
+  if(t.dataset.jump){S.tab="list";S.filter=t.dataset.jump;closeSheetSilently();render();scrollTo(0,0);return}
+  if(t.id==="homeBtn"){closeSheetSilently();S.tab="list";S.filter="active";S.q="";S.sort="priority";render();scrollTo({top:0,behavior:"smooth"});return}
+  if(t.id==="lockBtn"){openUnlock();return}
+  if(t.id==="fab"){openForm(null);return}
+  if(t.dataset.open){openDetail(t.dataset.open);return}
+  if(t.dataset.star){const h=S.houses.find(x=>x.id===t.dataset.star);if(!h||!canEdit())return;const p=((h.priority||0)+1)%4;h.priority=p;
+    t.textContent=stars(p);t.classList.toggle("none",!p);await write("patchHouse",{id:h.id,patch:{priority:p}},p?`Priority ${p} of 3`:"Priority cleared");return}
+  if(t.dataset.edit){const h=S.houses.find(x=>x.id===t.dataset.edit);if(h){$("#sheetHost").innerHTML="";openForm(h)}return}
+  if(t.dataset.gone){await write("patchHouse",{id:t.dataset.gone,patch:{status:"unavailable"}},"Marked not available");return}
+});
+function closeSheetSilently(){$("#sheetHost").innerHTML="";S.openId=null}
+document.addEventListener("change",e=>{
+  const s=e.target.closest("[data-status]");if(!s)return;
+  const h=S.houses.find(x=>x.id===s.dataset.status);if(h)h.status=s.value;s.className="status st-"+s.value;
+  write("patchHouse",{id:s.dataset.status,patch:{status:s.value}},"Status: "+SL[s.value]);
+});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&$("#sheetHost").innerHTML)closeSheet()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible")liveCheck()});
+
+/* ---------- install as an app ---------- */
+let installEvt=null;
+const isStandalone=()=>matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent);
+if("serviceWorker" in navigator)window.addEventListener("load",()=>navigator.serviceWorker.register("/sw.js").catch(()=>{}));
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();installEvt=e;$("#installBtn").hidden=false});
+window.addEventListener("appinstalled",()=>{installEvt=null;$("#installBtn").hidden=true;toast("House Hunt installed")});
+if(isIOS&&!isStandalone())$("#installBtn").hidden=false;
+$("#installBtn").addEventListener("click",async()=>{
+  if(installEvt){installEvt.prompt();const r=await installEvt.userChoice.catch(()=>null);installEvt=null;if(r&&r.outcome==="accepted")$("#installBtn").hidden=true;return}
+  $("#sheetHost").innerHTML=`<div class="sheet" id="sh"><div class="box"><h3>Install on iPhone</h3>
+    <p style="margin:0">1. Open this page in <b>Safari</b>.<br>2. Tap the <b>Share</b> button.<br>3. Choose <b>Add to Home Screen</b>, then <b>Add</b>.</p>
+    <div class="sheetact"><div class="r"><button type="button" class="btn primary" id="cancel">Got it</button></div></div></div></div>`;
+  bindClose();
+});
+
+/* ---------- start ---------- */
+S.pin=loadPin();
+render();
+refresh();
+})();
+</script>
+</body>
+</html>

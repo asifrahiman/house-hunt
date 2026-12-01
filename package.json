@@ -1,0 +1,11 @@
+{
+  "name": "house-hunt",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Shortlist rental houses: track rent, size, parking, photos and commute to the office",
+  "engines": { "node": ">=18" },
+  "dependencies": {
+    "@upstash/redis": "1.34.3"
+  }
+}
