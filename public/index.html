@@ -149,6 +149,10 @@ table.cmp{border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular
 .dl dt{color:var(--muted)}.dl dd{margin:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .notes{white-space:pre-wrap;background:var(--bg);border-radius:10px;padding:10px;font-size:14px;overflow-wrap:anywhere}
 .err{color:var(--bad);font-size:13px}
+.pastebox{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--accent-soft)}
+.pastebox summary{font-weight:700;cursor:pointer}
+.pastebox[open]{display:grid;gap:10px}
+.hint a{color:var(--accent-text);font-weight:700}
 
 .fab{position:fixed;right:calc(16px + env(safe-area-inset-right,0px));bottom:calc(var(--nav-h) + env(safe-area-inset-bottom,0px) + 14px);z-index:6;
   background:var(--accent);color:var(--accent-ink);border:0;border-radius:16px;padding:14px 18px;font-weight:700;font-size:15px;box-shadow:0 6px 18px rgba(0,0,0,.22)}
@@ -250,15 +254,46 @@ async function liveCheck(){
 (function loop(){setTimeout(async()=>{await liveCheck();loop()},LIVE_MS)})();
 
 /* ---------- location + commute ---------- */
-function coordsFrom(text){
-  let s=String(text||"");try{s=decodeURIComponent(s)}catch(e){}
-  const pats=[/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/,/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/,
-    /[?&](?:q|query|ll|destination|center|daddr)=(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/,/(?:^|[^\d.])(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/];
+// ---------- Plus Codes (the short codes Google Maps shows, e.g. "7JW6+XR Kakkanad") ----------
+const OLC="23456789CFGHJMPQRVWX",OLC_RES=[20,1,0.05,0.0025,0.000125];
+function olcEncode(lat,lng){
+  lat=Math.min(Math.max(lat,-90),89.9999999)+90;lng=((lng+180)%360+360)%360;let c="";
+  for(const r of OLC_RES){const a=Math.floor(lat/r),b=Math.floor(lng/r);lat-=a*r;lng-=b*r;c+=OLC[a]+OLC[b];if(c.length===8)c+="+"}
+  return c;
+}
+function olcDecode(code){
+  const s=code.toUpperCase().replace("+","");let lat=-90,lng=-180,la=20,ln=20;
+  for(let i=0;i<Math.min(s.length,10);i+=2){la=ln=OLC_RES[i/2];lat+=OLC.indexOf(s[i])*la;lng+=OLC.indexOf(s[i+1])*ln}
+  for(let i=10;i<s.length;i++){la/=5;ln/=4;const d=OLC.indexOf(s[i]);lat+=Math.floor(d/4)*la;lng+=(d%4)*ln}
+  return {lat:lat+la/2,lng:lng+ln/2};
+}
+// Short codes need a nearby reference point; the office (or central Kochi) is used
+function plusCodeToCoords(text,ref){
+  const m=String(text||"").toUpperCase().match(/(?:^|[^A-Z0-9])([23456789CFGHJMPQRVWX]{2,8}\+[23456789CFGHJMPQRVWX]{0,3})(?![A-Z0-9])/);
+  if(!m)return null;
+  let code=m[1];const sep=code.indexOf("+");if(sep%2)return null;
+  if(sep<8){
+    ref=ref||{lat:9.98,lng:76.29};const pad=8-sep,res=Math.pow(20,2-pad/2);
+    code=olcEncode(ref.lat,ref.lng).replace("+","").slice(0,pad)+code.replace("+","");code=code.slice(0,8)+"+"+code.slice(8);
+    const c=olcDecode(code);
+    if(c.lat-ref.lat>res/2)c.lat-=res;else if(ref.lat-c.lat>res/2)c.lat+=res;
+    if(c.lng-ref.lng>res/2)c.lng-=res;else if(ref.lng-c.lng>res/2)c.lng+=res;
+    return {lat:+c.lat.toFixed(6),lng:+c.lng.toFixed(6)};
+  }
+  const c=olcDecode(code);return {lat:+c.lat.toFixed(6),lng:+c.lng.toFixed(6)};
+}
+// ref: nearby point used to place a short Plus code (defaults to the office, then central Kochi)
+function coordsFrom(text,ref){
+  let s=String(text||"").trim();try{s=decodeURIComponent(s)}catch(e){}
+  const pats=[/!3d(-?\d{1,2}\.\d+)!4d(-?\d{1,3}\.\d+)/,/[?&;](?:q|query|ll|destination|daddr)=(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/,/\/@(-?\d{1,2}\.\d+),(-?\d{1,3}\.\d+)/];
+  if(!/^https?:/i.test(s))pats.push(/^(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})$/);
   for(const p of pats){const m=s.match(p);if(m)return {lat:+m[1],lng:+m[2]}}
+  if(!/^https?:/i.test(s))return plusCodeToCoords(s,ref||office()||KOCHI);
   return null;
 }
-async function resolveLink(link){
-  const c=coordsFrom(link);if(c)return c;
+const KOCHI={lat:9.98,lng:76.29};
+async function resolveLink(link,ref){
+  const c=coordsFrom(link,ref);if(c)return c;
   if(!/^https?:\/\//i.test(link))return null;
   if(!canEdit())return null;
   try{return await post("/api/resolve",{pin:S.pin,url:link})}catch(e){return null}
@@ -276,17 +311,25 @@ function office(){const lat=parseFloat(S.settings.officeLat),lng=parseFloat(S.se
 function kmBetween(a,b){const R=6371,t=x=>x*Math.PI/180,dLa=t(b.lat-a.lat),dLo=t(b.lng-a.lng);
   const h=Math.sin(dLa/2)**2+Math.cos(t(a.lat))*Math.cos(t(b.lat))*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(h))}
 // Straight-line distance × 1.35 approximates road distance in a city
-function distKm(h){const o=office();if(!o||h.lat==null||h.lng==null)return null;return kmBetween(h,o)*1.35}
+function estKm(h){const o=office();if(!o||h.lat==null||h.lng==null)return null;return kmBetween(h,o)*1.35}
+// Real walking-route distance when calculated, otherwise straight line × 1.35
+const MAX_KM=60; // farther than this from the office = the location is probably wrong
+function badLoc(h){const e=estKm(h);return e!=null&&e/1.35>MAX_KM}
+function distKm(h){if(badLoc(h))return null;return h.routeKm!=null&&h.commuteFor?h.routeKm:estKm(h)}
 function walkEst(h){const d=distKm(h);return d==null?null:Math.round(d/4.5*60)}
+// What to show: your own number first, then the calculated time, then (walk only) a rough estimate
+function walkOf(h){return h.walkMin!=null?{min:h.walkMin,kind:"manual"}:h.autoWalkMin!=null?{min:h.autoWalkMin,kind:"auto"}:walkEst(h)!=null?{min:walkEst(h),kind:"est"}:null}
+function showMin(x){return x?(x.kind==="est"?"~":"")+fmtMin(x.min):""}
 function dirUrl(h,mode){const o=office();if(!o||h.lat==null)return "";return `https://www.google.com/maps/dir/?api=1&origin=${h.lat},${h.lng}&destination=${o.lat},${o.lng}&travelmode=${mode}`}
 function mapUrl(h){if(h.lat!=null)return `https://www.google.com/maps/search/?api=1&query=${h.lat},${h.lng}`;return h.mapLink||""}
 function fmtMin(m){if(m==null)return "";if(m<60)return m+" min";const hh=Math.floor(m/60),mm=m%60;return hh+" h"+(mm?" "+mm+" min":"")}
 function commuteHtml(h){
   const d=distKm(h),parts=[];
   if(d!=null)parts.push(`<span><b>${d<10?d.toFixed(1):Math.round(d)} km</b></span>`);
-  if(h.walkMin!=null)parts.push(`<span>Walk <b>${fmtMin(h.walkMin)}</b></span>`);
-  else if(walkEst(h)!=null)parts.push(`<span>Walk <i>~${fmtMin(walkEst(h))}</i></span>`);
-  if(h.transitMin!=null)parts.push(`<span>Bus/metro <b>${fmtMin(h.transitMin)}</b></span>`);
+  if(badLoc(h))return `<span style="color:var(--bad)">Location looks wrong · check the map link</span>`;
+  const w=walkOf(h);
+  if(w)parts.push(w.kind==="est"?`<span>Walk <i>~${fmtMin(w.min)}</i></span>`:`<span>Walk <b>${fmtMin(w.min)}</b></span>`);
+  if(h.autoBusMin!=null)parts.push(h.busSource==="google"?`<span>Bus <b>${fmtMin(h.autoBusMin)}</b></span>`:`<span>Bus <i>~${fmtMin(h.autoBusMin)}</i></span>`);
   if(!parts.length)return office()?(h.lat==null?`<span>Add a map link to see commute</span>`:""):"";
   return parts.join("");
 }
@@ -393,8 +436,8 @@ function renderCompare(){
     ["Gated",h=>h.gated===true?"Yes":h.gated===false?"No":"–"],
     ["Furnishing",h=>FURN[h.furnishing]||"–"],
     ["Distance",h=>distKm(h)!=null?distKm(h).toFixed(1)+" km":"–",h=>distKm(h)],
-    ["Walk",h=>h.walkMin!=null?fmtMin(h.walkMin):walkEst(h)!=null?"~"+fmtMin(walkEst(h)):"–",h=>h.walkMin??walkEst(h)],
-    ["Bus / metro",h=>h.transitMin!=null?fmtMin(h.transitMin):"–",h=>h.transitMin],
+    ["Walk",h=>showMin(walkOf(h))||"–",h=>walkOf(h)?.min??null],
+    ["Bus",h=>h.autoBusMin!=null?(h.busSource==="google"?"":"~")+fmtMin(h.autoBusMin):"–",h=>h.autoBusMin],
     ["Contact",h=>[h.contactType==="owner"?"Owner":h.contactType==="broker"?"Broker":"",h.contactName].filter(Boolean).join(" · ")||"–"],
     ["Available",h=>h.availableFrom?new Date(h.availableFrom+"T00:00").toLocaleDateString(undefined,{day:"numeric",month:"short"}):"–"],
   ];
@@ -410,10 +453,10 @@ function renderSettings(){
   const o=office();
   $("#view").innerHTML=`<section class="panel">
     <h2>Office</h2>
-    <p>Distance and walking estimates are measured from here. Paste a Google Maps link to the office (Share → Copy link) or its coordinates.</p>
+    <p>Distance and walking estimates are measured from here. Paste the office's Plus code (tap the office in Google Maps; it's shown next to the address), a Google Maps link, or its coordinates.</p>
     ${canEdit()?`<form id="offForm" class="panel" style="padding:0;border:0">
       <div class="field"><label for="o-name">Name</label><input id="o-name" value="${esc(S.settings.officeName||"")}" placeholder="e.g. Kochi office"></div>
-      <div class="field"><label for="o-link">Google Maps link or coordinates</label><input id="o-link" value="${esc(S.settings.officeLink||"")}" placeholder="https://maps.app.goo.gl/…  or  10.0089, 76.3628"></div>
+      <div class="field"><label for="o-link">Google Maps link, Plus code or coordinates</label><input id="o-link" value="${esc(S.settings.officeLink||"")}" placeholder="7J2R288R+9Q, 288R+9Q Kakkanad, a maps link or 10.0089, 76.3628"></div>
       <button type="button" class="btn" id="o-here" style="justify-self:start">📍 Use my current location</button>
       <div class="hint ${o?"ok":""}" id="o-hint">${o?`Location set (${o.lat.toFixed(5)}, ${o.lng.toFixed(5)})`:"No location yet"}</div>
       <div class="actions"><button class="btn primary" type="submit" id="o-save">Save office</button>${o?`<a class="btn" href="https://www.google.com/maps/search/?api=1&query=${o.lat},${o.lng}" target="_blank" rel="noopener">Check on map</a>`:""}</div>
@@ -421,7 +464,8 @@ function renderSettings(){
   </section>
   <section class="panel">
     <h2>About commute times</h2>
-    <p>Distance is the straight line to the office × 1.35, which is close to road distance in a city. Walking time is estimated at 4.5 km/h and shown with a ~ until you enter the real time. For exact walking and bus/metro times, open a house and tap <b>Walking route</b> or <b>Bus/metro route</b>, then type the minutes Google Maps shows.</p>
+    <p>When you save a house with a map link or your current location, the app finds the walking route to the office (from OpenStreetMap) and shows its distance and time at a relaxed 4.5 km/h. Until that's done, a rough estimate is shown with a ~. A location more than 60 km from the office is flagged as probably wrong. Any number you type in the form replaces the calculated time.</p>
+    ${canEdit()&&office()?`<div class="actions"><button class="btn" id="recalcAll" type="button">Recalculate all houses</button></div>`:""}
   </section>`;
   const f=$("#offForm");if(!f)return;
   $("#o-here").addEventListener("click",async()=>{
@@ -432,9 +476,11 @@ function renderSettings(){
   f.addEventListener("submit",async e=>{e.preventDefault();
     const name=$("#o-name").value.trim(),link=$("#o-link").value.trim(),hint=$("#o-hint"),b=$("#o-save");
     b.disabled=true;hint.className="hint";hint.textContent="Finding the location…";
-    const c=link?await resolveLink(link):null;
-    if(link&&!c){hint.className="hint err";hint.textContent="Couldn't find a location in that link. Try the coordinates instead (long-press the office in Google Maps to copy them).";b.disabled=false;return}
-    await write("saveSettings",{values:{officeName:name,officeLink:link,officeLat:c?String(c.lat):"",officeLng:c?String(c.lng):""}},"Office saved");
+    const c=link?await resolveLink(link,KOCHI):null;
+    if(link&&!c){hint.className="hint err";hint.textContent="Couldn't find a location in that. Try the Plus code or coordinates instead (tap the office in Google Maps to see both).";b.disabled=false;return}
+    const moved=c&&(String(c.lat)!==S.settings.officeLat||String(c.lng)!==S.settings.officeLng);
+    const ok=await write("saveSettings",{values:{officeName:name,officeLink:link,officeLat:c?String(c.lat):"",officeLng:c?String(c.lng):""}},"Office saved");
+    if(ok&&moved&&S.houses.some(h=>h.lat!=null)){hint.className="hint";hint.textContent="Recalculating commute for every house…";await write("recalcCommute",{},"Commute times updated");hint.className="hint ok";hint.textContent="Office saved and commute times updated"}
     b.disabled=false;
   });
 }
@@ -470,14 +516,20 @@ function openDetail(id,keepScroll){
   add("Available from",h.availableFrom?new Date(h.availableFrom+"T00:00").toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"}):"");
   add("Visit",h.visitAt?new Date(h.visitAt).toLocaleString(undefined,{weekday:"short",day:"numeric",month:"short",hour:"numeric",minute:"2-digit"}):"");
   const d=distKm(h);
-  add("Distance",d!=null?d.toFixed(1)+" km (approx. road)":"");
-  add("Walk",h.walkMin!=null?fmtMin(h.walkMin):walkEst(h)!=null?"~"+fmtMin(walkEst(h))+" (estimate)":"");
-  add("Bus / metro",h.transitMin!=null?fmtMin(h.transitMin):"");
+  const KIND={manual:" (entered by you)",auto:"",est:" (rough estimate)"};
+  const w=walkOf(h);
+  if(badLoc(h))add("Location",`<span style="color:var(--bad)">About ${Math.round(estKm(h)/1.35)} km from the office, so the map link probably points to the wrong place. Edit the house and paste the link again, or use your current location.</span>`);
+  add("Distance",d!=null?d.toFixed(1)+(h.routeKm!=null&&h.commuteFor?" km walking route":" km (approx.)"):"");
+  add("Walk",w?showMin(w)+KIND[w.kind]:"");
+  if(h.autoBusMin!=null)add("Bus",h.busSource==="google"?fmtMin(h.autoBusMin)+" (Google, weekday 9 am)":"~"+fmtMin(h.autoBusMin)+` (estimate from ${h.roadKm!=null?h.roadKm.toFixed(1)+" km by road":"distance"})`);
+  if(h.lat!=null)add("Plus code",`<span style="user-select:all">${olcEncode(h.lat,h.lng).slice(4)}</span>`);
+  if(h.commuteError&&h.commuteFor)add("Commute",`<span style="color:var(--bad)">Couldn't calculate: ${esc(h.commuteError)}</span>`);
   const links=[];
   if(h.contactPhone){links.push(`<a class="btn" href="tel:${esc(digits(h.contactPhone))}">Call</a>`);links.push(`<a class="btn wa" href="https://wa.me/${phoneIntl(h.contactPhone)}" target="_blank" rel="noopener">WhatsApp</a>`)}
   if(mapUrl(h))links.push(`<a class="btn" href="${esc(mapUrl(h))}" target="_blank" rel="noopener">Map</a>`);
+  if(dirUrl(h,"transit"))links.push(`<a class="btn" href="${esc(dirUrl(h,"transit"))}" target="_blank" rel="noopener">Bus directions</a>`);
   if(dirUrl(h,"walking"))links.push(`<a class="btn" href="${esc(dirUrl(h,"walking"))}" target="_blank" rel="noopener">Walking route</a>`);
-  if(dirUrl(h,"transit"))links.push(`<a class="btn" href="${esc(dirUrl(h,"transit"))}" target="_blank" rel="noopener">Bus/metro route</a>`);
+  if(canEdit()&&h.lat!=null&&office())links.push(`<button type="button" class="btn" data-recalc="${esc(h.id)}">Recalculate times</button>`);
   if(h.listingLink)links.push(`<a class="btn" href="${esc(h.listingLink)}" target="_blank" rel="noopener">Listing</a>`);
   $("#sheetHost").innerHTML=`<div class="sheet" id="sh"><div class="box" id="detail">
     ${h.photos&&h.photos.length?`<div class="gallery">${h.photos.map(p=>`<a href="${photoUrl(p)}" target="_blank" rel="noopener"><img src="${photoUrl(p)}" alt="" loading="lazy"></a>`).join("")}</div>`:""}
@@ -512,18 +564,82 @@ async function uploadPhotos(houseId,files,status){
   return ok;
 }
 
+/* ---------- read a WhatsApp / listing message ---------- */
+// Pulls rent, deposit, BHK, size, floor, parking, phone, links etc. out of a pasted message.
+// Anything it can't place stays in the notes, so nothing is lost.
+function lakhNum(numStr,unit){
+  let n=parseFloat(String(numStr).replace(/,/g,""));if(!isFinite(n))return null;
+  unit=(unit||"").toLowerCase();
+  if(/^(l|lac|lakh|lakhs|lacs)$/.test(unit))n*=100000;else if(/^(k|thousand)$/.test(unit))n*=1000;
+  return Math.round(n);
+}
+// Common Kochi localities, used when a message names the area without a "Location:" label
+const KOCHI_AREAS=["Kakkanad","Infopark","Edappally","Kaloor","Palarivattom","Vyttila","Thrikkakara","Kadavanthra","Panampilly Nagar","Elamakkara","Vazhakkala","Chakkaraparambu","Thammanam","Vennala","Chembumukku","Padivattom","Pathadipalam","Kalamassery","Aluva","Tripunithura","Thripunithura","Maradu","Kundanoor","Nettoor","Chilavannur","Kathrikadavu","Ernakulam North","Ernakulam South","Ernakulam","MG Road","Marine Drive","Fort Kochi","Mattancherry","Thevara","Cheranalloor","Eroor","Kangarappady","Thengode","Rajagiri","Chittethukara","Kusumagiri","Athani","Pallikkara","Smart City","Chottanikkara","Kochi"];
+function parseListing(text){
+  let raw=String(text||"").replace(/[\u00a0\u202f]/g," ").replace(/[*_~]/g,"");const out={};
+  // Messages copied from WhatsApp start with "[01/12, 9:14 am] Name: " — keep the name, drop the header
+  const hdr=raw.match(/^\s*\[[^\]]{4,30}\]\s*([^:\n]{2,40}):\s*/);
+  if(hdr){raw=raw.replace(/^\s*\[[^\]]{4,30}\]\s*[^:\n]{2,40}:\s*/gm,"");if(!/^\+?[\d\s-]+$/.test(hdr[1]))out.contactName=hdr[1].trim()}
+  const t=raw;
+  const money=String.raw`(?:rs\.?|inr|₹)?\s*([\d][\d,]*(?:\.\d+)?)\s*(k|thousand|l|lac|lacs|lakh|lakhs)?\b`;
+  const grab=(labels)=>{const m=t.match(new RegExp(String.raw`(?:${labels})\s*(?:amount|per month|/month|pm|p\.m\.)?\s*[:\-–=]?\s*`+money,"i"));return m?lakhNum(m[1],m[2]):null};
+  let rent=grab("monthly rent|rent|rental|rent amount");
+  if(rent==null){const m=t.match(new RegExp(money+String.raw`\s*(?:/-)?\s*(?:per month|/month|pm|p\.m\.|monthly|rent)\b`,"i"));if(m)rent=lakhNum(m[1],m[2])}
+  if(rent!=null&&rent<1000&&rent>0)rent*=1000; // "18" with k missing is unlikely; "18k" handled above
+  if(rent)out.rent=rent;
+  if(/maint[a-z.]*\s*(?:charges?)?\s*[:\-–]?\s*(?:included|inclusive|incl)/i.test(t)||/(?:inclusive|including|incl\.?|with)\s+(?:of\s+)?maint/i.test(t))out.maintenance=0;
+  else{const v=grab("maintenance charges?|maintenance|maint\\.?|association charges?");if(v!=null)out.maintenance=v}
+  const dm=t.match(/(?:deposit|advance|security)\s*[:\-–]?\s*(\d+)\s*months?/i)||t.match(/(\d+)\s*months?\s*(?:rent\s*)?(?:as\s*)?(?:deposit|advance|security)/i);
+  if(dm&&out.rent)out.deposit=out.rent*Number(dm[1]);
+  else{const v=grab("security deposit|deposit|advance|security");if(v!=null)out.deposit=v}
+  let m=t.match(/(\d(?:\.\d)?)\s*(?:bhk|b\.h\.k|bed\s*rooms?|bedrooms?|br\b)/i);if(m)out.bhk=m[1];
+  m=t.match(/([\d][\d,]{2,5})\s*(?:sq\.?\s*ft|sqft|sq\.?\s*feet|square\s*feet|sft|sq\s*\.?\s*f)/i);if(m)out.sqft=Number(m[1].replace(/,/g,""));
+  m=t.match(/\b(ground)\s*floor/i)||t.match(/(\d+)\s*(?:st|nd|rd|th)?\s*floor/i)||t.match(/floor\s*(?:no\.?)?\s*[:\-–]?\s*(\d+|ground|g)\b/i);
+  if(m)out.floor=/^g/i.test(m[1])?"Ground":m[1];
+  if(/no\s+(?:car\s+)?parking|parking\s*[:\-–]?\s*(?:no|nil|not available)/i.test(t))out.parking="none";
+  else{const car=/car\s*parking|covered parking|4\s*wheeler|four[- ]wheeler|car\s*porch/i.test(t),bike=/bike|two[- ]wheeler|2\s*wheeler|scooter/i.test(t);
+    if(car&&bike)out.parking="both";else if(car)out.parking="car";else if(bike)out.parking="bike";else if(/parking/i.test(t))out.parking="car"}
+  if(/non[- ]?gated|not gated/i.test(t))out.gated="no";else if(/gated|security\s*24|24\s*[x*]\s*7 security|cctv/i.test(t))out.gated="yes";
+  if(/semi[- ]?furnished/i.test(t))out.furnishing="semi";else if(/un[- ]?furnished|non[- ]?furnished/i.test(t))out.furnishing="unfurnished";else if(/fully[- ]?furnished|\bfurnished/i.test(t))out.furnishing="full";
+  m=t.match(/(?:\+?91[\s-]?)?([6-9]\d{4}[\s-]?\d{5})\b/);if(m)out.contactPhone=m[1].replace(/[\s-]/g,"");
+  const tb=t.replace(/no\s+(?:broker(?:age)?|commission|agents?)/gi,"");
+  if(/\b(broker|agent|agency|commission|brokerage|realtor|consultant)\b/i.test(tb))out.contactType="broker";
+  else if(/\bowner\b|no\s+broker/i.test(t))out.contactType="owner";
+  m=t.match(/(?:[Cc]ontact|[Cc]all|[Nn]ame|[Oo]wner|[Bb]roker)\s*(?:person|name)?\s*[:\-–]?\s*([A-Z][a-zA-Z.]+(?:\s+[A-Z][a-zA-Z.]+){0,2})/);if(m){const nm=m[1].replace(/^(?:Contact|Call|Name|Owner|Broker|Mr\.?|Mrs\.?|Ms\.?)\s+/,"").trim();if(nm&&!/^(No|Number|Me|Us|Now|Available|Only)$/i.test(nm))out.contactName=nm}
+  const urls=t.match(/https?:\/\/[^\s<>"')]+/gi)||[];
+  for(const u of urls){if(/maps\.app\.goo\.gl|goo\.gl\/maps|google\.[a-z.]+\/maps|maps\.google\./i.test(u)){if(!out.mapLink)out.mapLink=u}else if(!out.listingLink)out.listingLink=u}
+  if(!out.mapLink){const c=t.match(/(-?\d{1,2}\.\d{4,})\s*,\s*(-?\d{1,3}\.\d{4,})/);if(c)out.mapLink=c[1]+", "+c[2]}
+  const clean=x=>x.replace(/https?:\S+/g,"").replace(/[.,;\s]+$/,"").trim().slice(0,80);
+  m=t.match(/(?:location|locality|place|address)\s*[:\-–]\s*([^\n]+)/i)||t.match(/\barea\s*[:\-–]\s*((?![\d,\s]+(?:sq|sft|square))[^\n]+)/i);
+  if(m)out.locality=clean(m[1]);
+  if(!out.locality){const k=t.match(new RegExp(String.raw`\b(${KOCHI_AREAS.join("|")})\b`,"i"));if(k)out.locality=KOCHI_AREAS.find(a=>a.toLowerCase()===k[1].toLowerCase())||k[1]}
+  m=t.match(/(?:available|availability)\s*(?:from)?\s*[:\-–]?\s*(immediately|immediate|now)/i);if(m)out.availableFrom=new Date().toISOString().slice(0,10);
+  // Name: the first short line, unless it's a label line (Location:, Rent:, Contact…)
+  const first=t.split(/\n/).map(x=>x.trim()).find(x=>x&&x.length<=70&&!/^https?:/i.test(x));
+  if(first&&!/^[^a-z0-9]*(location|locality|address|rent|deposit|advance|maint|contact|call|ph|area|price)\b/i.test(first)&&!/\d{10}/.test(first.replace(/\s/g,"")))
+    out.title=first.replace(/\b(?:flat|house|apartment|villa)?\s*(?:available\s+)?for\s+rent\b/i,m=>m.replace(/\s*for\s+rent/i,"")).replace(/^(?:to[- ]let|for rent|available)\s*[:\-–!]*\s*/i,"").replace(/\s{2,}/g," ").replace(/[\s–\-:,]+$/,"").slice(0,80);
+  if(out.title&&out.title.length>60)delete out.title;
+  if(!out.title&&(out.bhk||out.locality))out.title=[out.bhk?out.bhk+" BHK":"",out.locality?"in "+out.locality:""].filter(Boolean).join(" ");
+  return out;
+}
+
 function seg(id,opts,val){return `<div class="seg" id="${id}" data-val="${esc(val??"")}">${opts.map(([v,l])=>`<button type="button" data-v="${esc(v)}" aria-pressed="${String(val??"")===v}">${l}</button>`).join("")}</div>`}
 function segVal(id){return $("#"+id).dataset.val}
 
-function openForm(h){
+function openForm(h,prefill){
   const isNew=!h;h=h||{status:"new",priority:0,photos:[]};S.openId=null;
   const v=k=>esc(h[k]??"");
   let pending=[];
   $("#sheetHost").innerHTML=`<div class="sheet" id="sh"><form class="box" id="hForm" autocomplete="off">
     <h3>${isNew?"Add a house":"Edit house"}</h3>
+    <details class="pastebox"${isNew?" open":""}><summary>Fill in from a WhatsApp message</summary>
+      <div class="field"><label for="f-paste">Paste the message the owner or broker sent</label><textarea id="f-paste" placeholder="2 BHK for rent at Kakkanad, 1100 sq ft, 3rd floor, rent 18k, maintenance 2500, deposit 1 lakh, car parking, gated, call 98xxxxxx…"></textarea></div>
+      <div class="actions"><button type="button" class="btn primary" id="f-fill">Fill in the form</button><button type="button" class="btn" id="f-clip">Paste from clipboard</button></div>
+      <div class="hint" id="f-pastehint">Long-press the message in WhatsApp → Copy, then paste here. Check the fields after, and the whole message is kept in Notes.</div>
+    </details>
     <div class="field"><label for="f-title">Name</label><input id="f-title" value="${v("title")}" placeholder="e.g. Skyline Apartments 4B, or Owner's name"></div>
     <div class="field"><label for="f-loc">Locality</label><input id="f-loc" value="${v("locality")}" placeholder="e.g. Kakkanad"></div>
-    <div class="field"><label for="f-map">Google Maps link</label><input id="f-map" value="${v("mapLink")}" placeholder="Share → Copy link, or paste coordinates">
+    <div class="field"><label for="f-map">Google Maps link</label><input id="f-map" value="${v("mapLink")}" placeholder="Map link, Plus code (7JW6+XR) or coordinates">
       <button type="button" class="btn" id="f-here" style="justify-self:start">📍 Use my current location</button>
       <div class="hint" id="f-maphint">${h.lat!=null?`Location set${distKm(h)!=null?` · about ${distKm(h).toFixed(1)} km from the office`:""}`:"Used for distance and routes to the office"}</div></div>
     <div class="row2"><div class="field"><label for="f-status">Status</label><select id="f-status">${ST.map(([s,l])=>`<option value="${s}"${s===h.status?" selected":""}>${l}</option>`).join("")}</select></div>
@@ -548,10 +664,9 @@ function openForm(h){
       <div class="field"><label for="f-cphone">Phone</label><input id="f-cphone" inputmode="tel" value="${v("contactPhone")}"></div></div>
     <div class="field"><label for="f-listing">Listing link</label><input id="f-listing" value="${v("listingLink")}" placeholder="NoBroker, 99acres, MagicBricks, Facebook…"></div>
 
-    <h4>Commute to office</h4>
-    <div class="row2"><div class="field"><label for="f-walk">Walk (minutes)</label><input id="f-walk" inputmode="numeric" value="${v("walkMin")}" placeholder="${walkEst(h)!=null?"~"+walkEst(h):""}"></div>
-      <div class="field"><label for="f-transit">Bus/metro (minutes)</label><input id="f-transit" inputmode="numeric" value="${v("transitMin")}"></div></div>
-    <div class="hint">Leave walking blank to use the estimate. Use the route buttons on the house page to get exact times from Google Maps.</div>
+    <h4>Getting to the office</h4>
+    <div class="row2"><div class="field"><label for="f-walk">Walk (minutes)</label><input id="f-walk" inputmode="numeric" value="${v("walkMin")}" placeholder="${h.autoWalkMin!=null?h.autoWalkMin+" (calculated)":"Auto"}"></div></div>
+    <div class="hint">Walking and bus times are worked out automatically when you save. Type a walking time only to override it.</div>
 
     <h4>Dates & notes</h4>
     <div class="row2"><div class="field"><label for="f-avail">Available from</label><input id="f-avail" type="date" value="${v("availableFrom")}"></div>
@@ -581,10 +696,33 @@ function openForm(h){
     if(!link){coords=null;mh.className="hint";mh.textContent="Used for distance and routes to the office";return}
     mh.className="hint";mh.textContent="Finding the location…";
     const c=await resolveLink(link);
-    if(c){coords=c;const d=distKm({lat:c.lat,lng:c.lng});mh.className="hint ok";mh.textContent="Location found"+(d!=null?` · about ${d.toFixed(1)} km from the office (walk ~${fmtMin(Math.round(d/4.5*60))})`:"");$("#f-walk").placeholder=d!=null?"~"+Math.round(d/4.5*60):""}
+    if(c){coords=c;const d=distKm({lat:c.lat,lng:c.lng});mh.className="hint ok";mh.textContent="Location found"+(d!=null?` · about ${d.toFixed(1)} km from the office (walk ~${fmtMin(Math.round(d/4.5*60))})`:"");}
     else{coords=null;mh.className="hint err";mh.textContent="Couldn't read a location from that. Paste the coordinates instead (long-press the spot in Google Maps)."}
   }
   mapIn.addEventListener("change",checkMap);
+  // fill from WhatsApp message
+  const FIELDS={title:"f-title",locality:"f-loc",mapLink:"f-map",rent:"f-rent",maintenance:"f-maint",deposit:"f-dep",bhk:"f-bhk",sqft:"f-sqft",floor:"f-floor",
+    contactName:"f-cname",contactPhone:"f-cphone",listingLink:"f-listing",availableFrom:"f-avail"};
+  const SEGS={parking:"f-park",gated:"f-gated",contactType:"f-ctype"};
+  function setSeg(id,val){const g=$("#"+id);g.dataset.val=val;g.querySelectorAll("button").forEach(x=>x.setAttribute("aria-pressed",String(x.dataset.v===val)))}
+  async function fillFrom(text){
+    const ph=$("#f-pastehint");if(!text.trim()){ph.className="hint err";ph.textContent="Paste a message first.";return}
+    const d=parseListing(text),got=[];
+    for(const [k,id] of Object.entries(FIELDS))if(d[k]!=null&&d[k]!==""){const el=$("#"+id);if(!el.value.trim()||k!=="title"){el.value=d[k];got.push(k)}}
+    for(const [k,id] of Object.entries(SEGS))if(d[k]){setSeg(id,d[k]);got.push(k)}
+    if(d.furnishing){$("#f-furn").value=d.furnishing;got.push("furnishing")}
+    const notes=$("#f-notes");if(!notes.value.includes(text.trim()))notes.value=(notes.value.trim()?notes.value.trim()+"\n\n":"")+text.trim();
+    const names={title:"name",locality:"locality",mapLink:"map link",rent:"rent",maintenance:"maintenance",deposit:"deposit",bhk:"BHK",sqft:"area",floor:"floor",contactName:"contact name",contactPhone:"phone",listingLink:"listing link",availableFrom:"available date",parking:"parking",gated:"gated",contactType:"owner/broker",furnishing:"furnishing"};
+    ph.className=got.length?"hint ok":"hint err";
+    ph.textContent=got.length?"Filled in: "+got.map(k=>names[k]).join(", ")+". Please check them.":"Couldn't recognise any details. The message was added to Notes.";
+    if(d.mapLink)await checkMap();
+  }
+  $("#f-fill").addEventListener("click",()=>fillFrom($("#f-paste").value));
+  $("#f-clip").addEventListener("click",async()=>{
+    try{const tx=await navigator.clipboard.readText();$("#f-paste").value=tx;await fillFrom(tx)}
+    catch(e){const ph=$("#f-pastehint");ph.className="hint err";ph.textContent="Your browser didn't allow reading the clipboard. Long-press the box above and choose Paste."}
+  });
+  if(prefill){$("#f-paste").value=prefill;setTimeout(()=>fillFrom(prefill),50)}
   $("#f-here").addEventListener("click",async()=>{
     const btn=$("#f-here");btn.disabled=true;mh.className="hint";mh.textContent="Getting your location…";
     const c=await hereNow().catch(err=>{mh.className="hint err";mh.textContent=err.message;return null});
@@ -617,7 +755,7 @@ function openForm(h){
       status:$("#f-status").value,priority:segVal("f-pri"),rent:$("#f-rent").value,maintenance:$("#f-maint").value,deposit:$("#f-dep").value,
       bhk:$("#f-bhk").value,sqft:$("#f-sqft").value,floor:$("#f-floor").value,parking:segVal("f-park"),gated:g===""?null:g,furnishing:$("#f-furn").value,
       contactType:segVal("f-ctype"),contactName:$("#f-cname").value,contactPhone:$("#f-cphone").value,listingLink:$("#f-listing").value,
-      walkMin:$("#f-walk").value,transitMin:$("#f-transit").value,availableFrom:$("#f-avail").value,visitAt:$("#f-visit").value,notes:$("#f-notes").value};
+      walkMin:$("#f-walk").value,availableFrom:$("#f-avail").value,visitAt:$("#f-visit").value,notes:$("#f-notes").value};
     const d=await write("saveHouse",{house},null);
     if(!d){b.disabled=false;b.textContent=isNew?"Add house":"Save";return}
     const id=d.savedId||h.id;
@@ -652,7 +790,7 @@ function openUnlock(){
 
 /* ---------- events ---------- */
 document.addEventListener("click",async e=>{
-  const t=e.target.closest("[data-tab],[data-filter],[data-jump],[data-open],[data-star],[data-edit],[data-gone],#lockBtn,#homeBtn,#fab");
+  const t=e.target.closest("[data-tab],[data-filter],[data-jump],[data-open],[data-star],[data-edit],[data-gone],[data-recalc],#recalcAll,#lockBtn,#homeBtn,#fab");
   if(!t)return;
   if(t.dataset.tab){S.tab=t.dataset.tab;closeSheetSilently();render();scrollTo(0,0);return}
   if(t.dataset.filter){S.filter=t.dataset.filter;renderList();return}
@@ -664,6 +802,8 @@ document.addEventListener("click",async e=>{
   if(t.dataset.star){const h=S.houses.find(x=>x.id===t.dataset.star);if(!h||!canEdit())return;const p=((h.priority||0)+1)%4;h.priority=p;
     t.textContent=stars(p);t.classList.toggle("none",!p);await write("patchHouse",{id:h.id,patch:{priority:p}},p?`Priority ${p} of 3`:"Priority cleared");return}
   if(t.dataset.edit){const h=S.houses.find(x=>x.id===t.dataset.edit);if(h){$("#sheetHost").innerHTML="";openForm(h)}return}
+  if(t.dataset.recalc){t.disabled=true;t.textContent="Calculating…";await write("recalcCommute",{id:t.dataset.recalc},"Commute times updated");return}
+  if(t.id==="recalcAll"){t.disabled=true;t.textContent="Calculating…";await write("recalcCommute",{},"Commute times updated");t.disabled=false;t.textContent="Recalculate all houses";return}
   if(t.dataset.gone){await write("patchHouse",{id:t.dataset.gone,patch:{status:"unavailable"}},"Marked not available");return}
 });
 function closeSheetSilently(){$("#sheetHost").innerHTML="";S.openId=null}
@@ -694,7 +834,10 @@ $("#installBtn").addEventListener("click",async()=>{
 /* ---------- start ---------- */
 S.pin=loadPin();
 render();
-refresh();
+// Opened from Android's Share menu (e.g. sharing a WhatsApp message to House Hunt)
+const sp=new URLSearchParams(location.search),shared=[sp.get("title"),sp.get("text"),sp.get("url")].filter(Boolean).join("\n").trim();
+if(shared)history.replaceState(null,"","/");
+refresh().then(()=>{if(!shared)return;if(canEdit())openForm(null,shared);else{toast("Unlock editing to add the shared house");openUnlock()}});
 })();
 </script>
 </body>

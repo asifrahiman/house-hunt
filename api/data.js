@@ -1,7 +1,7 @@
 // GET  /api/data                -> { houses, settings, version }
 // GET  /api/data?since=N        -> { changed:false, version } when nothing changed (cheap live check)
 // POST /api/data { pin, action } -> same shape as GET after the change
-import { redis, K, str, num, parse, newId, pinOk, body, noStorage, bump, DEFAULT_OFFICE, resolveMapLink } from './_lib.js';
+import { redis, K, str, num, parse, newId, pinOk, body, noStorage, bump, DEFAULT_OFFICE, resolveMapLink, commute } from './_lib.js';
 
 const STATUSES = ['new', 'shortlisted', 'visit', 'visited', 'final', 'unavailable', 'rejected'];
 const PARKING = ['', 'none', 'bike', 'car', 'both'];
@@ -51,10 +51,14 @@ function cleanHouse(x, prev = {}) {
     contactName: str(x.contactName, 80), contactPhone: str(x.contactPhone, 30),
     mapLink: str(x.mapLink, 1000), lat: lat !== null && Math.abs(lat) <= 90 ? lat : null, lng: lng !== null && Math.abs(lng) <= 180 ? lng : null,
     listingLink: str(x.listingLink, 1000),
-    walkMin: num(x.walkMin), transitMin: num(x.transitMin),
+    walkMin: num(x.walkMin),
     availableFrom: str(x.availableFrom, 10), visitAt: str(x.visitAt, 16),
     notes: str(x.notes, 3000),
     photos: Array.isArray(prev.photos) ? prev.photos : [],
+    // calculated commute (kept until the location or office changes)
+    autoWalkMin: prev.autoWalkMin ?? null, routeKm: prev.routeKm ?? null, roadKm: prev.roadKm ?? null,
+    autoBusMin: prev.autoBusMin ?? null, busSource: prev.busSource || '',
+    commuteSource: prev.commuteSource || '', commuteAt: prev.commuteAt || '', commuteError: prev.commuteError || '', commuteFor: prev.commuteFor || '',
     created: prev.created || new Date().toISOString(),
     updated: new Date().toISOString(),
   };
@@ -65,14 +69,43 @@ async function getHouse(id) {
   return v ? parse(v) : null;
 }
 
+async function getOffice() {
+  const s = await ensureOffice((await redis.hgetall(K.settings)) || {});
+  const lat = Number(s.officeLat), lng = Number(s.officeLng);
+  return s.officeLat && s.officeLng && isFinite(lat) && isFinite(lng) ? { lat, lng } : null;
+}
+// Works out the walking route when the house or office location changed
+async function withCommute(h, office, force) {
+  if (!office || h.lat == null || h.lng == null) return h;
+  const key = `${h.lat},${h.lng}>${office.lat},${office.lng}`;
+  if (!force && h.commuteFor === key && h.commuteSource && !h.commuteError && h.autoBusMin != null) return h;
+  return { ...h, ...(await commute({ lat: h.lat, lng: h.lng }, office)), commuteFor: key };
+}
+
 const actions = {
   async saveHouse({ house }) {
     const id = str(house?.id, 40) || newId();
     const prev = (await getHouse(id)) || {};
-    const h = cleanHouse(house || {}, prev);
+    let h = cleanHouse(house || {}, prev);
     if (!h.title && !h.locality) throw Object.assign(new Error('Give the house a name or locality'), { status: 400 });
+    const office = await getOffice();
+    if (h.lat == null && h.mapLink) { const c = await resolveMapLink(h.mapLink, office); if (c) { h.lat = c.lat; h.lng = c.lng; } }
+    h = await withCommute(h, office, false);
     await redis.hset(K.houses, { [id]: JSON.stringify(h) });
     return id;
+  },
+  // "Recalculate" button: one house, or every house (after the office moves)
+  async recalcCommute({ id }) {
+    const office = await getOffice();
+    if (!office) throw Object.assign(new Error('Set the office location in Settings first'), { status: 400 });
+    const all = Object.entries((await redis.hgetall(K.houses)) || {}).map(([k, v]) => [k, parse(v)]);
+    const list = id ? all.filter(([k]) => k === id) : all.filter(([, h]) => h.lat != null);
+    const upd = {};
+    for (let i = 0; i < list.length; i += 4) {
+      const chunk = await Promise.all(list.slice(i, i + 4).map(async ([k, h]) => [k, await withCommute(h, office, true)]));
+      chunk.forEach(([k, h]) => { upd[k] = JSON.stringify(h); });
+    }
+    if (Object.keys(upd).length) await redis.hset(K.houses, upd);
   },
   async patchHouse({ id, patch }) {
     const prev = await getHouse(str(id, 40));
